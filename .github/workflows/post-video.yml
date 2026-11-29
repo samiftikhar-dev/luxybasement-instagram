@@ -1,0 +1,71 @@
+name: Post a custom Reel
+
+# Manual only: publishes a hand-made video (for example a "sold" announcement)
+# with a caption file from manual/. See post-video.mjs.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check = verify without posting; post = publish'
+        type: choice
+        options: [check, post]
+        default: check
+      video_url:
+        description: 'URL of the silent mp4'
+        required: true
+      caption_file:
+        description: 'caption file in this repo, e.g. manual/sold-2026-11-29.txt'
+        required: true
+      track:
+        description: 'music.json track number, starting at 0'
+        default: '1'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: instagram-reels
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install ffmpeg
+        run: |
+          curl -sSL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/ffmpeg-master-latest-linux64-gpl/bin" >> "$GITHUB_PATH"
+
+      - name: Add music
+        env:
+          VIDEO_URL: ${{ github.event.inputs.video_url }}
+          TRACK: ${{ github.event.inputs.track }}
+        run: |
+          mkdir -p work
+          curl -sSfL "$VIDEO_URL" -o work/silent.mp4
+          mp3=$(node -e "const t=require('./music.json')[Number(process.env.TRACK)];console.error('Music: '+t.title+' by '+t.artist);console.log(t.mp3)")
+          curl -sSfL "$mp3" -o work/music.mp3
+          dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 work/silent.mp4)
+          out=$(awk "BEGIN{print $dur-1.2}")
+          # Same treatment as reel.mjs: start 8s into the track, fade in and out.
+          ffmpeg -y -loglevel error -i work/silent.mp4 -ss 8 -t "$dur" -i work/music.mp3 \
+            -filter_complex "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,afade=t=in:d=0.4,afade=t=out:st=$out:d=1.2,volume=0.85[a]" \
+            -map 0:v -map "[a]" -c:v copy -c:a aac -b:a 128k -ar 48000 -shortest -movflags +faststart work/final.mp4
+
+      - name: Check or post
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ github.event.inputs.mode }}
+          VIDEO_FILE: work/final.mp4
+          CAPTION_FILE: ${{ github.event.inputs.caption_file }}
+        run: node post-video.mjs
