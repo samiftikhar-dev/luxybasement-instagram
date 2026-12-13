@@ -26,6 +26,9 @@ import { join } from 'node:path';
 import { loadFeed, captionFor, photosFor, postTitle } from './feed.mjs';
 import { REEL_GAP_MIN, minutesSinceLast } from './due.mjs';
 
+/** A piece that is still in stock gets a new Reel once its last one is this many days old. */
+const REFRESH_DAYS = 30;
+
 const MODE = process.env.MODE || 'preview';
 const API = 'https://graph.instagram.com/v23.0';
 const TOKEN = process.env.IG_ACCESS_TOKEN;
@@ -280,8 +283,15 @@ async function publishReel(igId, videoUrl, caption) {
  */
 function nextItems(feed, done, count) {
   // A failed reel gets one more try; after that it is "skipped".
-  const pool = feed.filter((i) => i.inStock && (!done[i.handle] || done[i.handle].status === 'failed') && photosFor(i).length >= 2);
+  let pool = feed.filter((i) => i.inStock && (!done[i.handle] || done[i.handle].status === 'failed') && photosFor(i).length >= 2);
   pool.sort((a, b) => Math.min(photosFor(b).length, 4) - Math.min(photosFor(a).length, 4));
+  if (!pool.length) {
+    // Everything in stock has had a reel: freshen the pieces whose last reel is old, oldest first.
+    const cutoff = Date.now() - REFRESH_DAYS * 86400000;
+    pool = feed
+      .filter((i) => i.inStock && done[i.handle]?.status === 'published' && Date.parse(done[i.handle].at) < cutoff && photosFor(i).length >= 2)
+      .sort((a, b) => Date.parse(done[a.handle].at) - Date.parse(done[b.handle].at));
+  }
 
   const byHandle = new Map(feed.map((i) => [i.handle, i]));
   const recent = Object.entries(done)
@@ -347,7 +357,10 @@ async function main() {
       const videoUrl = await hostVideo(file, item.handle.slice(0, 80));
       const mediaId = await publishReel(igId, videoUrl, caption);
       const { permalink } = await api(mediaId, { params: { fields: 'permalink' } }).catch(() => ({}));
-      done[item.handle] = { status: 'published', title: item.title, mediaId, permalink, at: new Date().toISOString() };
+      const earlier = done[item.handle]?.status === 'published'
+        ? [...(done[item.handle].earlier || []), { mediaId: done[item.handle].mediaId, permalink: done[item.handle].permalink, at: done[item.handle].at }]
+        : undefined;
+      done[item.handle] = { status: 'published', title: item.title, mediaId, permalink, at: new Date().toISOString(), ...(earlier && { earlier }) };
       console.log(`Reel published: ${permalink || mediaId}`);
     } catch (err) {
       if ([4, 9, 17, 32, 613].includes(err.code)) { console.error(err.message); process.exit(75); }
