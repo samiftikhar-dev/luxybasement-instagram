@@ -86,7 +86,7 @@ async function download(url, path) {
 function textFilter(dir, name, text, { font, size, color, y, x = '(w-text_w)/2', alpha }) {
   const file = join(dir, `${name}.txt`);
   writeFileSync(file, text);
-  return `drawtext=fontfile=${font}:textfile=${file}:fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}:expansion=none` +
+  return `drawtext=fontfile=${font}:textfile=${file.replace(/\\/g, "/")}:fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}:expansion=none` +
     (alpha ? `:alpha='${alpha}'` : '');
 }
 
@@ -132,26 +132,44 @@ export async function renderReel(item, outPath, pick = 0) {
   }
 
   const n = files.length;
-  const slides = n * SLIDE - (n - 1) * FADE;
+  // Opens on a collage of the piece's photos (2x2, or one tall plus two when there are three).
+  const collage = n >= 3 ? files.slice(0, Math.min(n, 4)) : [];
+  const segs = n + (collage.length ? 1 : 0);
+  const slides = segs * SLIDE - (segs - 1) * FADE;
   const total = slides + END - FADE;
   const brand = (item.brand || 'LuxyBasement').trim();
   const title = wrap(shortTitle(item), 40, 2);
   const price = money(item.price);
 
-  const inputs = files.flatMap((f) => ['-loop', '1', '-framerate', String(FPS), '-t', String(SLIDE), '-i', f]);
+  const photoIn = (f) => ['-loop', '1', '-framerate', String(FPS), '-t', String(SLIDE), '-i', f];
+  const inputs = [...files, ...collage].flatMap(photoIn);
+  const audioIdx = n + collage.length;
   const f = [];
 
   // Each photo: upscaled first so the slow zoom is smooth, then a gentle push-in.
   files.forEach((_, i) => {
     f.push(`[${i}:v]scale=1920:1920,setsar=1,zoompan=z='1+0.0015*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${PHOTO}x${PHOTO}:fps=${FPS},trim=duration=${SLIDE},setpts=PTS-STARTPTS,format=yuv420p[p${i}]`);
   });
-  let last = 'p0';
-  for (let i = 1; i < n; i++) {
-    const out = i === n - 1 ? 'slides' : `x${i}`;
-    f.push(`[${last}][p${i}]xfade=transition=fade:duration=${FADE}:offset=${(i * (SLIDE - FADE)).toFixed(3)}[${out}]`);
+  const labels = files.map((_, i) => `p${i}`);
+  if (collage.length) {
+    const CELL = (PHOTO - 12) / 2;
+    const cells = collage.length === 4
+      ? [[0, 0, CELL, CELL], [CELL + 12, 0, CELL, CELL], [0, CELL + 12, CELL, CELL], [CELL + 12, CELL + 12, CELL, CELL]]
+      : [[0, 0, CELL, PHOTO], [CELL + 12, 0, CELL, CELL], [CELL + 12, CELL + 12, CELL, CELL]];
+    cells.forEach(([, , w, h], i) => f.push(`[${n + i}:v]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1[k${i}]`));
+    f.push(`color=c=${BG}:s=${PHOTO}x${PHOTO}:d=${SLIDE}:r=${FPS},format=yuv420p[kb]`);
+    let base = 'kb';
+    cells.forEach(([x, y], i) => { f.push(`[${base}][k${i}]overlay=${x}:${y}[kc${i}]`); base = `kc${i}`; });
+    f.push(`[${base}]format=yuv420p,trim=duration=${SLIDE},setpts=PTS-STARTPTS[pc]`);
+    labels.unshift('pc');
+  }
+  let last = labels[0];
+  for (let i = 1; i < labels.length; i++) {
+    const out = i === labels.length - 1 ? 'slides' : `x${i}`;
+    f.push(`[${last}][${labels[i]}]xfade=transition=fade:duration=${FADE}:offset=${(i * (SLIDE - FADE)).toFixed(3)}[${out}]`);
     last = out;
   }
-  if (n === 1) f.push('[p0]copy[slides]');
+  if (labels.length === 1) f.push('[p0]copy[slides]');
 
   // Main frame: photo panel with the piece's details beneath, inside the safe zone.
   const main = [
@@ -182,7 +200,7 @@ export async function renderReel(item, outPath, pick = 0) {
   const audio = music
     ? ['-ss', String(MUSIC_START), '-t', total.toFixed(3), '-i', music.file]
     : ['-f', 'lavfi', '-t', total.toFixed(3), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'];
-  f.push(`[${n}:a]aformat=sample_rates=48000:channel_layouts=stereo,afade=t=in:d=0.4,afade=t=out:st=${(total - 1.2).toFixed(3)}:d=1.2,volume=0.85[a]`);
+  f.push(`[${audioIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,afade=t=in:d=0.4,afade=t=out:st=${(total - 1.2).toFixed(3)}:d=1.2,volume=0.85[a]`);
 
   execFileSync('ffmpeg', [
     '-y', '-loglevel', 'error',
