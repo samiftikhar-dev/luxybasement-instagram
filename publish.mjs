@@ -193,7 +193,7 @@ async function main() {
   const me = await api('me', { params: { fields: 'user_id,username' } });
   const igId = me.user_id || me.id;
   const done = posts.filter((p) => state[p.id]?.status === 'published').length;
-  const next = posts.find((p) => !state[p.id] || (state[p.id].status === 'failed' && state[p.id].attempts < MAX_ATTEMPTS));
+  const next = posts.find((p) => (!state[p.id] || (state[p.id].status === 'failed' && state[p.id].attempts < MAX_ATTEMPTS)) && (!p.after || Date.parse(p.after) <= Date.now()));
   console.log(`Account @${me.username}: ${done}/${posts.length} posted.`);
 
   if (MODE === 'reconcile') {
