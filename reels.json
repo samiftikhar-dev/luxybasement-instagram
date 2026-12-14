@@ -133,10 +133,10 @@
     "at": "2026-10-09T18:52:05.257Z"
   },
   "louis-vuitton-black-cashmere-monogram-reykjavik-scarf": {
-    "status": "failed",
+    "status": "skipped",
     "title": "Louis Vuitton Black Cashmere Monogram Reykjavik Scarf",
     "error": "POST 28539524299050041/media failed: An unknown error has occurred. (code 1)",
-    "at": "2026-12-14T05:56:38.926Z"
+    "at": "2026-12-14T06:03:15.936Z"
   },
   "marc-jacobs-burgundy-leather-airpods-chain-case": {
     "status": "published",
