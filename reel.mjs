@@ -39,6 +39,9 @@ const PHOTO_X = (W - PHOTO) / 2, PHOTO_Y = 300;
 const SLIDE = 2.0, FADE = 0.45;    // seconds per photo, cross-fade length
 const END = 2.8;                   // end card
 const MAX_PHOTOS = 4;
+// Where to find us, on the end card and in every Reel caption.
+const FIND_US = ['luxybasement.com   ·   luxybit.com', 'eBay: luxybit   ·   Poshmark: @luxybit'];
+const REEL_SHOP_LINE = 'Tap the tag to shop, or find us at luxybasement.com, luxybit.com, eBay: luxybit and Poshmark: @luxybit.';
 
 const BG = '0x0A0A0A', GOLD = '0xC9A96E', TEXT = '0xE5E5E5', MUTED = '0x8C8C8C';
 const SERIF = 'fonts/PlayfairDisplay.ttf', SANS = 'fonts/SpaceGrotesk.ttf';
@@ -183,7 +186,7 @@ export async function renderReel(item, outPath, pick = 0) {
 
   // End card: the reason to tap.
   const endTitle = wrap(shortTitle(item), 34, 3);
-  const top = 700;
+  const top = 600;
   const end = [
     textFilter(dir, 'e_head', spaced('LuxyBasement'), { font: SANS, size: 30, color: GOLD, y: top - 140 }),
     textFilter(dir, 'e_brand', brand.toUpperCase(), { font: SERIF, size: 84, color: GOLD, y: top }),
@@ -191,6 +194,8 @@ export async function renderReel(item, outPath, pick = 0) {
     textFilter(dir, 'e_price', price, { font: SERIF, size: 72, color: TEXT, y: top + 170 + endTitle.length * 56 + 30 }),
     textFilter(dir, 'e_offer', 'Offers welcome on every piece', { font: SANS, size: 38, color: GOLD, y: top + 320 + endTitle.length * 56 + 40 }),
     textFilter(dir, 'e_tap', 'Tap the tag to shop', { font: SANS, size: 32, color: MUTED, y: top + 380 + endTitle.length * 56 + 50 }),
+    textFilter(dir, 'e_find', spaced('Find us'), { font: SANS, size: 26, color: GOLD, y: top + 380 + endTitle.length * 56 + 150 }),
+    ...FIND_US.map((line, i) => textFilter(dir, `e_f${i}`, line, { font: SANS, size: 36, color: TEXT, y: top + 380 + endTitle.length * 56 + 205 + i * 55 })),
   ];
   f.push(`color=c=${BG}:s=${W}x${H}:d=${END}:r=${FPS},format=yuv420p,${end.join(',')}[end]`);
   f.push(`[main][end]xfade=transition=fade:duration=${FADE}:offset=${(slides - FADE).toFixed(3)},format=yuv420p[v]`);
@@ -349,7 +354,7 @@ async function main() {
       for (const [name, at] of [['frame', 1.5], ['end', seconds - 0.8]]) {
         execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(at), '-i', out, '-frames:v', '1', '-vf', 'scale=540:-1', join('previews', `${item.handle}.${name}.jpg`)]);
       }
-      writeFileSync(join('previews', `${item.handle}.txt`), captionFor(item, Object.keys(done).length).replace('Shop via the link in our bio.', 'Tap the tag to shop, or use the link in our bio.'));
+      writeFileSync(join('previews', `${item.handle}.txt`), captionFor(item, Object.keys(done).length).replace('Shop via the link in our bio.', REEL_SHOP_LINE));
       console.log(`Rendered ${out}: ${seconds.toFixed(1)}s from ${photos} photos, music: ${music}.`);
     }
     return;
@@ -370,7 +375,7 @@ async function main() {
     const { music } = await renderReel(item, file, Object.keys(done).length);
     console.log(`Music: ${music}`);
     const caption = captionFor(item, Object.keys(done).length)
-      .replace('Shop via the link in our bio.', 'Tap the tag to shop, or use the link in our bio.');
+      .replace('Shop via the link in our bio.', REEL_SHOP_LINE);
     try {
       const videoUrl = await hostVideo(file, item.handle.slice(0, 80));
       const mediaId = await publishReel(igId, videoUrl, caption);
