@@ -184,15 +184,49 @@ export function hashtags(item, n) {
   return ['luxybit', RESALE[n % RESALE.length], ...cat, wide].map((t) => '#' + t);
 }
 
+function editorialHook(item) {
+  const brand = (item.brand || 'Designer').trim();
+  if (/vintage(?! alhambra)/i.test(item.title)) {
+    return pick([
+      `Archival ${brand} — and there is only one.`,
+      `Rare vintage ${brand}, curated in-house.`,
+      `A true collector’s ${brand} piece.`,
+    ], item.handle);
+  }
+  if (item.price >= 3500) {
+    return pick([
+      `An heirloom-caliber ${brand} investment piece.`,
+      `Rarely available — ${brand} at Luxybit.`,
+      `One of one. ${brand}, curated in-house.`,
+    ], item.handle);
+  }
+  if (item.price > 0 && item.price <= 250) {
+    return pick([
+      `${brand} under $250 — and it won’t stay long.`,
+      `Quiet luxury steal: ${brand} at ${money(item.price)}.`,
+      `Only one in stock — ${brand} for ${money(item.price)}.`,
+    ], item.handle);
+  }
+  if (item.price > 250 && item.price <= 500) {
+    return pick([
+      `${brand} under $500 — only one available.`,
+      `Effortless ${brand}, curated for under $500.`,
+      `A standout ${brand} find at ${money(item.price)}.`,
+    ], item.handle);
+  }
+  return pick(OPENERS[item.productType] || OPENERS.Accessories, item.handle);
+}
+
 export function captionFor(item, n) {
-  const opener = pick(OPENERS[item.productType] || OPENERS.Accessories, item.handle);
+  const hook = editorialHook(item);
   const condition = [CONDITION_LINE[item.condition] || '', conditionDetail(item.description)].filter(Boolean).join(' ');
   return [
-    `${opener} ${postTitle(item.title)}`,
+    hook,
+    postTitle(item.title),
     '',
     condition,
     '',
-    `${money(item.price)}. Promised authentic, backed by our money-back guarantee.`,
+    `${money(item.price)} · Promised authentic, backed by our money-back guarantee.`,
     '',
     'Shop at luxybit.com via the link in bio. Every piece is one of one, so it may have sold by the time you see this.',
     '',

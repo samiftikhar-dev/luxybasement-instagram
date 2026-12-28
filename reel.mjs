@@ -1,10 +1,19 @@
 /**
- * Turns a Luxybit flagship piece into an editorial 9:16 luxury Reel.
+ * Turns a Luxybit flagship piece into a top-tier editorial 9:16 luxury Reel.
  *
- * Aesthetic: warm museum-paper alabaster canvas (#FAF8F5), crisp white gallery
- * mat with architectural champagne-stone hairline framing (#DDD6CA), varied slow
- * cinema camera moves (pull-back, drift, push-in), Playfair Display serif
- * designer headlines, and a minimalist luxury boutique invitation end card.
+ * Design system (NET-A-PORTER / Fashionphile / Sotheby's print-editorial caliber):
+ * - Full-RGB compositing (razor-sharp serifs & hairlines, seamless studio whites —
+ *   converted to yuv420p only at the final encode step).
+ * - Generous 1000x1040 gallery viewport on warm alabaster (#FAF8F5) with a pure
+ *   white seamless studio stage and delicate 1px champagne hairline border (#E2DACD).
+ * - Dynamic scroll-stopping hooks per slide ("DESIGNER STEAL · UNDER $250",
+ *   "INVESTMENT PIECE · ONE OF ONE", "THE DETAILS", "CURATED IN-HOUSE",
+ *   "ONLY ONE AVAILABLE") + smooth animated hairline progress bar.
+ * - 4 varied slow cinema camera moves (pull-back reveal, gallery drifts, push-in)
+ *   with silky 0.6s crossfades and graceful text fade-ins.
+ * - Dramatic couture-black (#141312) luxury invitation end card with warm champagne
+ *   gold (#CBB896) double hairline border, luminous LUXYBIT wordmark, tagline,
+ *   piece recap, and crisp CTA pill ("SHOP AT LUXYBIT.COM").
  *
  * MODE=preview  render REEL_COUNT reels (or HANDLES) + frame/end stills to previews/.
  * MODE=post     render the next piece and publish as a Reel; records in reels.json.
@@ -21,26 +30,33 @@ const API = 'https://graph.instagram.com/v23.0';
 const TOKEN = process.env.IG_ACCESS_TOKEN;
 
 const W = 1080, H = 1920, FPS = 30;
-// Framed gallery mat inside Instagram Reels safe zone
-const MAT_X = 70, MAT_Y = 265, MAT_SIZE = 940;
-const PHOTO_PAD = 20;
-const PHOTO = MAT_SIZE - PHOTO_PAD * 2; // 900x900 uncropped inside white mat
-const PHOTO_X = MAT_X + PHOTO_PAD, PHOTO_Y = MAT_Y + PHOTO_PAD;
+
+// Generous gallery stage inside Instagram Reels safe zone (y=195..1235)
+const STAGE_X = 40, STAGE_Y = 198, STAGE_W = 1000, STAGE_H = 1040;
+const PHOTO_W = 960, PHOTO_H = 960;
+const PHOTO_X = STAGE_X + Math.round((STAGE_W - PHOTO_W) / 2); // 60
+const PHOTO_Y = STAGE_Y + Math.round((STAGE_H - PHOTO_H) / 2); // 238
 
 const SLIDE = 2.4, FADE = 0.6;
-const END = 3.0;
+const END = 3.2;
 const MAX_PHOTOS = 4;
 
 const REEL_SHOP_LINE = 'Shop at luxybit.com (link in bio), or find us on eBay: luxybit and Poshmark: @luxybit.';
 
-// Editorial Luxybit palette (matches luxybit.com Prestige luxury aesthetic)
-const BG = '0xFAF8F5';       // Warm gallery alabaster
-const MAT_BG = '0xFFFFFF';   // Crisp gallery print mat
-const RULE = '0xDDD6CA';     // Architectural champagne hairline
-const RULE_INNER = '0xEAE4DA';
-const INK = '0x1A1918';      // Deep obsidian editorial ink
-const BODY = '0x4A4641';     // Soft charcoal body ink
-const TAUPE = '0x8C7B65';    // Luxury taupe accent
+// Editorial Luxybit Palette
+const BG = '0xFAF8F5';          // Warm gallery alabaster
+const WHITE = '0xFFFFFF';       // Seamless studio stage
+const RULE = '0xE2DACD';        // Hairline champagne border
+const INK = '0x181716';         // Deep obsidian ink
+const BODY = '0x4D4842';        // Warm editorial charcoal
+const ACCENT = '0x9A8466';      // Champagne taupe accent
+
+// Couture Dark End-Card Palette (high-contrast luxury climax)
+const DARK_BG = '0x141312';     // Couture obsidian
+const GOLD = '0xCBB896';        // Champagne gold
+const GOLD_SOFT = '0x4A4236';   // Subtle inset hairline on dark
+const CREAM = '0xFAF8F5';       // Luminous alabaster ink on dark
+const CREAM_MUTE = '0xA8A095';  // Warm stone secondary ink on dark
 
 const SERIF = 'fonts/PlayfairDisplay.ttf';
 const SANS = 'fonts/SpaceGrotesk.ttf';
@@ -71,6 +87,27 @@ function shortTitle(item) {
 }
 
 const spaced = (s) => s.toUpperCase().split('').join(' ').replace(/ {3}/g, '   ');
+
+/** Dynamic scroll-stopping editorial eyebrow tailored to each piece. */
+function heroEyebrow(item) {
+  if (/vintage(?! alhambra)/i.test(item.title)) return 'Archival Vintage  ·  One of One';
+  if (item.price >= 3500) return 'Investment Piece  ·  One of One';
+  if (item.price > 0 && item.price <= 250) return 'Designer Steal  ·  Under $250';
+  if (item.price > 250 && item.price <= 500) return 'Designer Steal  ·  Under $500';
+  if (item.condition === 'Pristine') return 'Pristine Archive  ·  Unworn';
+  return 'Just Arrived  ·  Only One Available';
+}
+
+/** Per-slide micro story lines so viewers feel momentum as angles reveal. */
+function slideKickers(item, count) {
+  const base = [
+    heroEyebrow(item),
+    item.condition ? `The Details  ·  ${item.condition}` : 'The Details  ·  Curated In-House',
+    'Promised Authentic  ·  30 Years Expertise',
+    'Only One Available  ·  Shop Luxybit',
+  ];
+  return base.slice(0, count);
+}
 
 async function download(url, path) {
   const res = await fetch(url);
@@ -104,25 +141,25 @@ async function musicFor(pick) {
   }
 }
 
-/** Four varied, silky cinema camera moves so slides feel curated, never robotic. */
+/** Four varied, silky cinema moves in full RGB so white backgrounds stay pure white. */
 function motionFilter(inputIdx, slideFrames, variant) {
-  const s = `${PHOTO}x${PHOTO}`;
+  const s = `${PHOTO_W}x${PHOTO_H}`;
   const frac = `on/${Math.max(1, slideFrames - 1)}`;
   let zp;
   if (variant % 4 === 0) {
-    // Gentle luxury pull-back reveal (1.07 -> 1.00)
-    zp = `z='1.07-0.07*(${frac})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
+    // Luxury pull-back reveal (1.08 -> 1.00)
+    zp = `z='1.08-0.08*(${frac})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
   } else if (variant % 4 === 1) {
-    // Subtle gallery drift left -> right at 1.06x
-    zp = `z='1.06':x='(iw-iw/zoom)*0.25 + (iw-iw/zoom)*0.50*(${frac})':y='ih/2-(ih/zoom/2)'`;
+    // Smooth horizontal drift left -> right
+    zp = `z='1.07':x='(iw-iw/zoom)*0.22 + (iw-iw/zoom)*0.56*(${frac})':y='ih/2-(ih/zoom/2)'`;
   } else if (variant % 4 === 2) {
-    // Gentle push-in (1.00 -> 1.06)
-    zp = `z='1.00+0.06*(${frac})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
+    // Smooth push-in (1.00 -> 1.07)
+    zp = `z='1.00+0.07*(${frac})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
   } else {
-    // Subtle gallery drift right -> left at 1.06x
-    zp = `z='1.06':x='(iw-iw/zoom)*0.75 - (iw-iw/zoom)*0.50*(${frac})':y='ih/2-(ih/zoom/2)'`;
+    // Smooth horizontal drift right -> left
+    zp = `z='1.07':x='(iw-iw/zoom)*0.78 - (iw-iw/zoom)*0.56*(${frac})':y='ih/2-(ih/zoom/2)'`;
   }
-  return `[${inputIdx}:v]scale=1800:1800,setsar=1,zoompan=${zp}:d=1:s=${s}:fps=${FPS},trim=duration=${SLIDE},setpts=PTS-STARTPTS,format=yuv420p[p${inputIdx}]`;
+  return `[${inputIdx}:v]format=rgb24,scale=1920:1920,setsar=1,zoompan=${zp}:d=1:s=${s}:fps=${FPS},trim=duration=${SLIDE},setpts=PTS-STARTPTS,format=rgb24[p${inputIdx}]`;
 }
 
 export async function renderReel(item, outPath, pick = 0) {
@@ -144,9 +181,10 @@ export async function renderReel(item, outPath, pick = 0) {
   const slides = n * SLIDE - (n - 1) * FADE;
   const total = slides + END - FADE;
   const brand = (item.brand || 'Luxybit').trim();
-  const title = wrap(shortTitle(item), 38, 2);
+  const title = wrap(shortTitle(item), 36, 2);
   const price = money(item.price);
-  const kicker = item.condition ? spaced(`${item.condition}  ·  One of One`) : spaced('Curated In-House  ·  One of One');
+  const priceLine = item.condition ? `${price}   ·   ${item.condition}` : price;
+  const kickers = slideKickers(item, n);
 
   const photoIn = (f) => ['-loop', '1', '-framerate', String(FPS), '-t', String(SLIDE), '-i', f];
   const inputs = files.flatMap(photoIn);
@@ -162,50 +200,76 @@ export async function renderReel(item, outPath, pick = 0) {
     last = out;
   }
 
-  // Editorial main gallery canvas: alabaster bg, crisp white mat, architectural 2px border, refined typography
-  const titleY = MAT_Y + MAT_SIZE + 152;
-  const priceY = titleY + title.length * 44 + 26;
-  const fadeIn = 'min(1,t/0.55)';
+  // Editorial main gallery layout (full RGB for razor-sharp serifs & pure seamless white stage)
+  const kickerY = 1286;
+  const brandY = 1332;
+  const titleY = 1424; // generous breathing room below 68px Playfair serif brand
+  const priceY = titleY + title.length * 46 + 26;
+  const fadeIn = 'min(1,t/0.50)';
+
+  // Dynamic per-slide kicker text that smoothly cross-fades on each slide beat
+  const kickerFilters = kickers.map((kText, idx) => {
+    const step = SLIDE - FADE;
+    const tStart = idx * step;
+    const tEnd = idx === n - 1 ? slides + 0.5 : (idx + 1) * step;
+    const alphaExpr = idx === 0
+      ? `if(lt(t,0.45),t/0.45,if(lt(t,${(tEnd - 0.35).toFixed(2)}),1,max(0,(${tEnd.toFixed(2)}-t)/0.35)))`
+      : idx === n - 1
+        ? `if(lt(t,${tStart.toFixed(2)}),0,min(1,(t-${tStart.toFixed(2)})/0.35))`
+        : `if(lt(t,${tStart.toFixed(2)}),0,if(lt(t,${(tStart + 0.35).toFixed(2)}),(t-${tStart.toFixed(2)})/0.35,if(lt(t,${(tEnd - 0.35).toFixed(2)}),1,max(0,(${tEnd.toFixed(2)}-t)/0.35))))`;
+    return textFilter(dir, `m_k${idx}`, spaced(kText), { font: SANS, size: 21, color: ACCENT, y: kickerY, alpha: alphaExpr });
+  });
+
+  // Animated progress bar across the gallery stage bottom edge (1000px wide, 3px tall)
+  const progY = STAGE_Y + STAGE_H + 18;
   const mainOverlays = [
-    // White gallery print mat + delicate champagne-stone frame
-    `drawbox=x=${MAT_X}:y=${MAT_Y}:w=${MAT_SIZE}:h=${MAT_SIZE}:color=${MAT_BG}:t=fill`,
-    `drawbox=x=${MAT_X}:y=${MAT_Y}:w=${MAT_SIZE}:h=${MAT_SIZE}:color=${RULE}:t=2`,
-    // Subtle header hairline divider under LUXYBIT
-    `drawbox=x=495:y=222:w=90:h=2:color=${RULE}:t=fill`,
-    // Subtle footer hairline divider between photo mat and typography
-    `drawbox=x=160:y=${MAT_Y + MAT_SIZE + 28}:w=760:h=1:color=${RULE}:t=fill`,
-    textFilter(dir, 'm_head', spaced('Luxybit'), { font: SANS, size: 26, color: TAUPE, y: 174 }),
-    textFilter(dir, 'm_kicker', kicker, { font: SANS, size: 20, color: TAUPE, y: MAT_Y + MAT_SIZE + 48, alpha: fadeIn }),
-    textFilter(dir, 'm_brand', brand.toUpperCase(), { font: SERIF, size: 58, color: INK, y: MAT_Y + MAT_SIZE + 82, alpha: fadeIn }),
-    ...title.map((line, i) => textFilter(dir, `m_t${i}`, line, { font: SANS, size: 30, color: BODY, y: titleY + i * 44, alpha: fadeIn })),
-    textFilter(dir, 'm_price', price, { font: SERIF, size: 44, color: INK, y: priceY, alpha: fadeIn }),
+    // Seamless pure-white gallery stage + 1px architectural champagne border
+    `drawbox=x=${STAGE_X}:y=${STAGE_Y}:w=${STAGE_W}:h=${STAGE_H}:color=${WHITE}:t=fill`,
+    `drawbox=x=${STAGE_X}:y=${STAGE_Y}:w=${STAGE_W}:h=${STAGE_H}:color=${RULE}:t=2`,
+    // Subtle header hairline under LUXYBIT
+    `drawbox=x=495:y=168:w=90:h=1:color=${ACCENT}:t=fill`,
+    // Progress track
+    `drawbox=x=${STAGE_X}:y=${progY}:w=${STAGE_W}:h=2:color=${RULE}:t=fill`,
+    textFilter(dir, 'm_head', spaced('Luxybit'), { font: SANS, size: 24, color: INK, y: 124 }),
+    ...kickerFilters,
+    textFilter(dir, 'm_brand', brand.toUpperCase(), { font: SERIF, size: 68, color: INK, y: brandY, alpha: fadeIn }),
+    ...title.map((line, i) => textFilter(dir, `m_t${i}`, line, { font: SANS, size: 31, color: BODY, y: titleY + i * 46, alpha: fadeIn })),
+    textFilter(dir, 'm_price', priceLine, { font: SERIF, size: 42, color: INK, y: priceY, alpha: fadeIn }),
   ];
 
-  f.push(`color=c=${BG}:s=${W}x${H}:d=${slides}:r=${FPS},format=yuv420p[c0]`);
-  // Draw mat + border + text onto canvas, then overlay animated photo cleanly inside the white mat
+  // Build main canvas in rgb24, overlay animated studio photos, then overlay smooth animated progress bar
+  f.push(`color=c=${BG}:s=${W}x${H}:d=${slides}:r=${FPS},format=rgb24[c0]`);
   f.push(`[c0]${mainOverlays.join(',')}[c1]`);
-  f.push(`[c1][slides]overlay=${PHOTO_X}:${PHOTO_Y}:shortest=1[main]`);
+  f.push(`[c1][slides]overlay=${PHOTO_X}:${PHOTO_Y}:shortest=1[c2]`);
+  f.push(`color=c=${ACCENT}:s=${STAGE_W}x3:d=${slides}:r=${FPS},format=rgb24[bar]`);
+  f.push(`[c2][bar]overlay=x='${STAGE_X - STAGE_W}+${STAGE_W}*min(1,t/${slides.toFixed(3)})':y=${progY}:shortest=1[c3]`);
+  // Mask left overflow of sliding bar so it starts cleanly at STAGE_X
+  f.push(`[c3]drawbox=x=0:y=${progY - 2}:w=${STAGE_X}:h=8:color=${BG}:t=fill,format=yuv420p[main]`);
 
-  // Minimalist luxury boutique invitation end card
-  const endTitle = wrap(shortTitle(item), 34, 2);
-  const endFade = 'min(1,t/0.50)';
+  // Couture Dark Obsidian End Card (high-contrast luxury finale)
+  const endTitle = wrap(shortTitle(item), 32, 2);
+  const endFade1 = 'min(1,t/0.45)';
+  const endFade2 = 'if(lt(t,0.20),0,min(1,(t-0.20)/0.45))';
+  const endFade3 = 'if(lt(t,0.40),0,min(1,(t-0.40)/0.45))';
+  const endPriceY = 935 + endTitle.length * 56 + 18;
+  const ctaY = 1230;
   const endDecor = [
-    // Double architectural border
-    `drawbox=x=76:y=220:w=928:h=1420:color=${RULE}:t=2`,
-    `drawbox=x=92:y=236:w=896:h=1388:color=${RULE_INNER}:t=1`,
-    // Centered editorial rule below LUXYBIT
-    `drawbox=x=485:y=638:w=110:h=2:color=${TAUPE}:t=fill`,
-    // Subtle lower rule before URL
-    `drawbox=x=495:y=1185:w=90:h=1:color=${RULE}:t=fill`,
-    textFilter(dir, 'e_head', spaced('Luxybit'), { font: SERIF, size: 64, color: INK, y: 530, alpha: endFade }),
-    textFilter(dir, 'e_tag', 'Reuse. Relove. Authentic Luxury.', { font: SERIF, size: 34, color: TAUPE, y: 672, alpha: endFade }),
-    textFilter(dir, 'e_brand', spaced(brand), { font: SANS, size: 24, color: TAUPE, y: 830, alpha: endFade }),
-    ...endTitle.map((line, i) => textFilter(dir, `e_t${i}`, line, { font: SERIF, size: 40, color: INK, y: 882 + i * 54, alpha: endFade })),
-    textFilter(dir, 'e_price', price, { font: SANS, size: 36, color: BODY, y: 904 + endTitle.length * 54 + 14, alpha: endFade }),
-    textFilter(dir, 'e_url', 'luxybit.com', { font: SERIF, size: 42, color: INK, y: 1235, alpha: endFade }),
-    textFilter(dir, 'e_sub', spaced('Shop via link in bio  ·  One of one'), { font: SANS, size: 20, color: TAUPE, y: 1308, alpha: endFade }),
+    // Couture double champagne hairline border
+    `drawbox=x=68:y=196:w=944:h=1468:color=${GOLD}:t=2`,
+    `drawbox=x=86:y=214:w=908:h=1432:color=${GOLD_SOFT}:t=1`,
+    // Center hairline divider below wordmark
+    `drawbox=x=480:y=600:w=120:h=2:color=${GOLD}:t=fill`,
+    // Sleek champagne-bordered CTA pill button ("SHOP AT LUXYBIT.COM")
+    `drawbox=x=240:y=${ctaY}:w=600:h=84:color=${GOLD}:t=2`,
+    textFilter(dir, 'e_head', spaced('Luxybit'), { font: SERIF, size: 70, color: CREAM, y: 486, alpha: endFade1 }),
+    textFilter(dir, 'e_tag', 'Reuse. Relove. Authentic Luxury.', { font: SERIF, size: 34, color: GOLD, y: 636, alpha: endFade1 }),
+    textFilter(dir, 'e_brand', spaced(brand), { font: SANS, size: 24, color: GOLD, y: 816, alpha: endFade2 }),
+    ...endTitle.map((line, i) => textFilter(dir, `e_t${i}`, line, { font: SERIF, size: 42, color: CREAM, y: 874 + i * 56, alpha: endFade2 })),
+    textFilter(dir, 'e_price', priceLine, { font: SANS, size: 34, color: CREAM_MUTE, y: endPriceY, alpha: endFade2 }),
+    textFilter(dir, 'e_cta', spaced('Shop at luxybit.com'), { font: SANS, size: 24, color: CREAM, y: ctaY + 30, alpha: endFade3 }),
+    textFilter(dir, 'e_sub', spaced('Link in bio  ·  Only one available'), { font: SANS, size: 20, color: GOLD, y: ctaY + 114, alpha: endFade3 }),
   ];
-  f.push(`color=c=${BG}:s=${W}x${H}:d=${END}:r=${FPS},format=yuv420p,${endDecor.join(',')}[end]`);
+  f.push(`color=c=${DARK_BG}:s=${W}x${H}:d=${END}:r=${FPS},format=rgb24,${endDecor.join(',')},format=yuv420p[end]`);
   f.push(`[main][end]xfade=transition=fade:duration=${FADE}:offset=${(slides - FADE).toFixed(3)},format=yuv420p[v]`);
 
   const music = await musicFor(pick);
@@ -344,7 +408,7 @@ async function main() {
       const out = join('previews', `${item.handle}.mp4`);
       const pick = Object.keys(done).length + items.indexOf(item);
       const { seconds, photos, music } = await renderReel(item, out, pick);
-      for (const [name, at] of [['frame', 1.2], ['end', seconds - 0.8]]) {
+      for (const [name, at] of [['frame', 1.2], ['mid', Math.min(seconds - END - 0.5, 3.2)], ['end', seconds - 0.8]]) {
         execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(at), '-i', out, '-frames:v', '1', '-vf', 'scale=540:-1', join('previews', `${item.handle}.${name}.jpg`)]);
       }
       writeFileSync(join('previews', `${item.handle}.txt`), captionFor(item, Object.keys(done).length).replace('Shop at luxybit.com via the link in bio.', REEL_SHOP_LINE));
