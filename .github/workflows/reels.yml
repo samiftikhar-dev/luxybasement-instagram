@@ -4,13 +4,9 @@ name: Instagram Reels
 # runner each time) and posts them. Separate from publish.yml so a long drip run never
 # holds a Reel back.
 on:
-  # Six Reels a day, about every two and a half hours: 9am, 11:30am, 2pm,
-  # 4:30pm, 7pm and 9:30pm Pacific in daylight time (an hour earlier after it
-  # ends, still inside reel.mjs's 8am-11pm posting window). GitHub can start
-  # scheduled runs late, which is harmless here.
+  # Two Reels a day: 10am and 4pm Pacific (PST).
   schedule:
-    - cron: '0 16,21,2 * * *'
-    - cron: '30 18,23,4 * * *'
+    - cron: '0 18,0 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -73,8 +69,6 @@ jobs:
               git push -q
             fi
           fi
-          # Tag it now rather than waiting for the hourly tagging run.
-          if [ "$MODE" = post ] && [ "$rc" = 0 ]; then gh workflow run tag.yml --ref main -f count=3 || true; fi
           [ "$rc" = 75 ] && rc=0
           exit $rc
 

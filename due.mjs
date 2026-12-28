@@ -1,18 +1,16 @@
 /**
  * Prints which scheduled formats are due now: "reel", "carousel", or nothing.
  *
- * GitHub's cron triggers skip runs unpredictably, so the always-running drip
- * in publish.yml calls this every loop and starts whatever is due. The cron
- * triggers in reels.yml and carousels.yml stay as a backup; reel.mjs and
- * carousel.mjs refuse to post again inside their minimum gap, so a cron run
- * and a drip-started run can never double up.
+ * Curated luxury cadence for Luxybit:
+ * - Up to ~2 Reels per day (every 6 hours between 10am and 8pm Pacific)
+ * - 1 themed Carousel per day (between 12pm and 6pm Pacific)
  */
 import { readFileSync, existsSync } from 'node:fs';
 
-export const REEL_GAP_MIN = 130;      // about every 2.5 hours, so ~5-6 a day
-export const CAROUSEL_GAP_MIN = 420;  // two a day
-const REEL_HOURS = [9, 22];           // Pacific, start inclusive, end exclusive
-const CAROUSEL_HOURS = [12, 21];
+export const REEL_GAP_MIN = 360;       // ~2 Reels/day
+export const CAROUSEL_GAP_MIN = 1200;  // 1 Carousel/day
+const REEL_HOURS = [10, 20];           // Pacific, start inclusive, end exclusive
+const CAROUSEL_HOURS = [12, 18];
 
 const pacificHour = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
 const read = (f, empty) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : empty);

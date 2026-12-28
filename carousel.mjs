@@ -31,7 +31,7 @@ const REPEAT_DAYS = 14;
 const MIN_PIECES = 4, MAX_PIECES = 9;      // Instagram allows 10 slides; one is the cover
 
 const W = 1080, H = 1350;                   // 4:5, the tallest feed shape
-const BG = '0x0A0A0A', GOLD = '0xC9A96E', TEXT = '0xE5E5E5', MUTED = '0x8C8C8C';
+const BG = '0xF7F5F0', ACCENT = '0x8A7960', TEXT = '0x1C1B1B', MUTED = '0x6A6A6A';
 const SERIF = 'fonts/PlayfairDisplay.ttf', SANS = 'fonts/SpaceGrotesk.ttf';
 
 const money = (n) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0 });
@@ -61,7 +61,7 @@ function themes(stock) {
   add('type:jewelry', 'The jewelry edit', 'Finishing touches', stock.filter((i) => JEWELRY.includes(i.productType)));
   add('type:sunglasses', 'The sunglasses edit', 'Eyes on', stock.filter((i) => i.productType === 'Sunglasses'));
   add('type:scarves', 'Scarves and twillies', 'Tie it on', stock.filter((i) => i.productType === 'Scarf'));
-  add('type:small', 'Small leather goods', 'Pocket-sized', stock.filter((i) => /Wallet|Accessories/i.test(i.productType) && !/Sunglasses/i.test(i.title)));
+  add('type:small', 'Accessories & small goods', 'Curated accents', stock.filter((i) => /Wallet|Accessories/i.test(i.productType) && !/Sunglasses/i.test(i.title)));
 
   add('price:300', 'Under $300', 'Designer for less', stock.filter((i) => i.price < 300));
   add('price:500', 'Under $500', 'Designer for less', stock.filter((i) => i.price >= 300 && i.price < 500));
@@ -144,9 +144,9 @@ async function download(url, path) {
 function productSlide(dir, item, photo, out, n) {
   const title = wrap(shortTitle(item), 40, 2);
   const draw = [
-    text(dir, `b${n}`, (item.brand || 'LuxyBasement').toUpperCase(), { font: SERIF, size: 52, color: GOLD, y: 1050 }),
+    text(dir, `b${n}`, (item.brand || 'Luxybit').toUpperCase(), { font: SERIF, size: 52, color: TEXT, y: 1050 }),
     ...title.map((l, i) => text(dir, `t${n}_${i}`, l, { font: SANS, size: 34, color: TEXT, y: 1135 + i * 46 })),
-    text(dir, `p${n}`, money(item.price), { font: SERIF, size: 44, color: TEXT, y: 1150 + title.length * 46 + 14 }),
+    text(dir, `p${n}`, money(item.price), { font: SERIF, size: 44, color: ACCENT, y: 1150 + title.length * 46 + 14 }),
   ];
   ffmpeg([
     '-f', 'lavfi', '-i', `color=c=${BG}:s=${W}x${H}`, '-i', photo,
@@ -159,10 +159,10 @@ function productSlide(dir, item, photo, out, n) {
 function coverSlide(dir, theme, photos, out) {
   const title = wrap(theme.title, 22, 2);
   const draw = [
-    text(dir, 'c_head', spaced('LuxyBasement'), { font: SANS, size: 26, color: GOLD, y: 70 }),
-    ...title.map((l, i) => text(dir, `c_t${i}`, l, { font: SERIF, size: 78, color: GOLD, y: 130 + i * 92 })),
-    text(dir, 'c_sub', `${theme.items.length} pieces  ·  offers welcome on every one`, { font: SANS, size: 32, color: TEXT, y: 150 + title.length * 92 + 10 }),
-    text(dir, 'c_swipe', 'Swipe to shop  →', { font: SANS, size: 28, color: MUTED, y: 1290 }),
+    text(dir, 'c_head', spaced('Luxybit'), { font: SANS, size: 26, color: ACCENT, y: 70 }),
+    ...title.map((l, i) => text(dir, `c_t${i}`, l, { font: SERIF, size: 78, color: TEXT, y: 130 + i * 92 })),
+    text(dir, 'c_sub', `${theme.items.length} curated pieces  ·  each one of one`, { font: SANS, size: 32, color: MUTED, y: 150 + title.length * 92 + 10 }),
+    text(dir, 'c_swipe', 'Swipe to explore  →', { font: SANS, size: 28, color: ACCENT, y: 1290 }),
   ];
   const top = 170 + title.length * 92 + 80;
   const cell = Math.min(440, Math.floor((1250 - top - 20) / 2));
@@ -217,11 +217,9 @@ function captionFor(theme, n) {
     '',
     'Every piece is promised authentic, backed by our money-back guarantee.',
     '',
-    'Offers welcome on any piece, or make one offer on several. A real person reads every one.',
+    'Shop at luxybit.com via the link in bio. Pieces are one of one, so some may have sold by the time you see this.',
     '',
-    'Tap a tag to shop, or use the link in our bio. Pieces sell, so some may be gone by the time you see this.',
-    '',
-    `Disclaimer: LuxyBasement is an independent reseller and is not affiliated with ${names}. `
+    `Disclaimer: Luxybit is an independent reseller and is not affiliated with ${names}. `
       + 'These brands are not responsible for these products and do not guarantee their authenticity. '
       + 'All trademarks belong to their respective owners.',
     '',

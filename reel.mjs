@@ -40,10 +40,11 @@ const SLIDE = 2.0, FADE = 0.45;    // seconds per photo, cross-fade length
 const END = 2.8;                   // end card
 const MAX_PHOTOS = 4;
 // Where to find us, on the end card and in every Reel caption.
-const FIND_US = ['luxybasement.com   ·   luxybit.com', 'eBay: luxybit   ·   Poshmark: @luxybit'];
-const REEL_SHOP_LINE = 'Tap the tag to shop, or find us at luxybasement.com, luxybit.com, eBay: luxybit and Poshmark: @luxybit.';
+const FIND_US = ['luxybit.com   ·   luxybit.com/collections/outlet', 'eBay: luxybit   ·   Poshmark: @luxybit'];
+const REEL_SHOP_LINE = 'Shop at luxybit.com (link in bio), or find us on eBay: luxybit and Poshmark: @luxybit.';
 
-const BG = '0x0A0A0A', GOLD = '0xC9A96E', TEXT = '0xE5E5E5', MUTED = '0x8C8C8C';
+// Editorial Luxybit light luxury palette (matches luxybit.com Prestige theme).
+const BG = '0xF7F5F0', ACCENT = '0x8A7960', TEXT = '0x1C1B1B', MUTED = '0x6A6A6A';
 const SERIF = 'fonts/PlayfairDisplay.ttf', SANS = 'fonts/SpaceGrotesk.ttf';
 
 const money = (n) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0 });
@@ -140,7 +141,7 @@ export async function renderReel(item, outPath, pick = 0) {
   const segs = n + (collage.length ? 1 : 0);
   const slides = segs * SLIDE - (segs - 1) * FADE;
   const total = slides + END - FADE;
-  const brand = (item.brand || 'LuxyBasement').trim();
+  const brand = (item.brand || 'Luxybit').trim();
   const title = wrap(shortTitle(item), 40, 2);
   const price = money(item.price);
 
@@ -176,26 +177,26 @@ export async function renderReel(item, outPath, pick = 0) {
 
   // Main frame: photo panel with the piece's details beneath, inside the safe zone.
   const main = [
-    textFilter(dir, 'm_head', spaced('LuxyBasement'), { font: SANS, size: 30, color: GOLD, y: 190 }),
-    textFilter(dir, 'm_brand', brand.toUpperCase(), { font: SERIF, size: 62, color: GOLD, y: PHOTO_Y + PHOTO + 50 }),
+    textFilter(dir, 'm_head', spaced('Luxybit'), { font: SANS, size: 30, color: ACCENT, y: 190 }),
+    textFilter(dir, 'm_brand', brand.toUpperCase(), { font: SERIF, size: 62, color: TEXT, y: PHOTO_Y + PHOTO + 50 }),
     ...title.map((line, i) => textFilter(dir, `m_t${i}`, line, { font: SANS, size: 36, color: TEXT, y: PHOTO_Y + PHOTO + 140 + i * 50 })),
     textFilter(dir, 'm_price', price, { font: SERIF, size: 50, color: TEXT, y: PHOTO_Y + PHOTO + 150 + title.length * 50 + 20 }),
   ];
   f.push(`color=c=${BG}:s=${W}x${H}:d=${slides}:r=${FPS},format=yuv420p[c0]`);
   f.push(`[c0][slides]overlay=${PHOTO_X}:${PHOTO_Y}:shortest=1,${main.join(',')}[main]`);
 
-  // End card: the reason to tap.
+  // End card: editorial Luxybit closer.
   const endTitle = wrap(shortTitle(item), 34, 3);
   const top = 600;
   const end = [
-    textFilter(dir, 'e_head', spaced('LuxyBasement'), { font: SANS, size: 30, color: GOLD, y: top - 140 }),
-    textFilter(dir, 'e_brand', brand.toUpperCase(), { font: SERIF, size: 84, color: GOLD, y: top }),
+    textFilter(dir, 'e_head', spaced('Luxybit'), { font: SANS, size: 30, color: ACCENT, y: top - 140 }),
+    textFilter(dir, 'e_brand', brand.toUpperCase(), { font: SERIF, size: 84, color: TEXT, y: top }),
     ...endTitle.map((line, i) => textFilter(dir, `e_t${i}`, line, { font: SANS, size: 40, color: TEXT, y: top + 140 + i * 56 })),
     textFilter(dir, 'e_price', price, { font: SERIF, size: 72, color: TEXT, y: top + 170 + endTitle.length * 56 + 30 }),
-    textFilter(dir, 'e_offer', 'Offers welcome on every piece', { font: SANS, size: 38, color: GOLD, y: top + 320 + endTitle.length * 56 + 40 }),
-    textFilter(dir, 'e_tap', 'Tap the tag to shop', { font: SANS, size: 32, color: MUTED, y: top + 380 + endTitle.length * 56 + 50 }),
-    textFilter(dir, 'e_find', spaced('Find us'), { font: SANS, size: 26, color: GOLD, y: top + 380 + endTitle.length * 56 + 150 }),
-    ...FIND_US.map((line, i) => textFilter(dir, `e_f${i}`, line, { font: SANS, size: 36, color: TEXT, y: top + 380 + endTitle.length * 56 + 205 + i * 55 })),
+    textFilter(dir, 'e_offer', 'Reuse. Relove. Authentic Luxury.', { font: SANS, size: 36, color: ACCENT, y: top + 320 + endTitle.length * 56 + 40 }),
+    textFilter(dir, 'e_tap', 'Shop via the link in bio', { font: SANS, size: 32, color: MUTED, y: top + 380 + endTitle.length * 56 + 50 }),
+    textFilter(dir, 'e_find', spaced('Find us'), { font: SANS, size: 26, color: ACCENT, y: top + 380 + endTitle.length * 56 + 150 }),
+    ...FIND_US.map((line, i) => textFilter(dir, `e_f${i}`, line, { font: SANS, size: 34, color: TEXT, y: top + 380 + endTitle.length * 56 + 205 + i * 55 })),
   ];
   f.push(`color=c=${BG}:s=${W}x${H}:d=${END}:r=${FPS},format=yuv420p,${end.join(',')}[end]`);
   f.push(`[main][end]xfade=transition=fade:duration=${FADE}:offset=${(slides - FADE).toFixed(3)},format=yuv420p[v]`);
@@ -354,7 +355,7 @@ async function main() {
       for (const [name, at] of [['frame', 1.5], ['end', seconds - 0.8]]) {
         execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(at), '-i', out, '-frames:v', '1', '-vf', 'scale=540:-1', join('previews', `${item.handle}.${name}.jpg`)]);
       }
-      writeFileSync(join('previews', `${item.handle}.txt`), captionFor(item, Object.keys(done).length).replace('Shop via the link in our bio.', REEL_SHOP_LINE));
+      writeFileSync(join('previews', `${item.handle}.txt`), captionFor(item, Object.keys(done).length).replace('Shop at luxybit.com via the link in bio.', REEL_SHOP_LINE));
       console.log(`Rendered ${out}: ${seconds.toFixed(1)}s from ${photos} photos, music: ${music}.`);
     }
     return;
@@ -375,7 +376,7 @@ async function main() {
     const { music } = await renderReel(item, file, Object.keys(done).length);
     console.log(`Music: ${music}`);
     const caption = captionFor(item, Object.keys(done).length)
-      .replace('Shop via the link in our bio.', REEL_SHOP_LINE);
+      .replace('Shop at luxybit.com via the link in bio.', REEL_SHOP_LINE);
     try {
       const videoUrl = await hostVideo(file, item.handle.slice(0, 80));
       const mediaId = await publishReel(igId, videoUrl, caption);

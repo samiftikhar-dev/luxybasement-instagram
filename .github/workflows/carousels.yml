@@ -1,11 +1,9 @@
 name: Instagram themed carousels
 
 on:
-  # Two a day, 12:30pm and 8pm Pacific in daylight time (an hour earlier after
-  # it ends). When every theme has run in the last 14 days, a run posts nothing.
+  # One themed carousel a day at 12:30pm Pacific (PST).
   schedule:
-    - cron: '30 19 * * *'
-    - cron: '0 3 * * *'
+    - cron: '30 20 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -63,8 +61,6 @@ jobs:
               git push -q
             fi
           fi
-          # Tag it now rather than waiting for the hourly tagging run.
-          if [ "$MODE" = post ] && [ "$rc" = 0 ]; then gh workflow run tag.yml --ref main -f count=3 || true; fi
           [ "$rc" = 75 ] && rc=0
           exit $rc
 

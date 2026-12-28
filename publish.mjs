@@ -1,5 +1,5 @@
 /**
- * Publishes the next LuxyBasement post to Instagram.
+ * Publishes the next Luxybit flagship post to Instagram.
  *
  * Runs on a GitHub Actions schedule (see .github/workflows/publish.yml). Each
  * run posts at most one piece: the first entry in posts.json that is not yet
@@ -37,7 +37,7 @@ const QUOTA_HEADROOM = 2;
 // No posts overnight, Pacific time: a feed that posts at 3am reads as a bot,
 // and an unbroken 24-hour cadence is what got the app blocked on Sep 24.
 // POST_HOURS=8-23 means from 8:00 until 22:59.
-const [FIRST_HOUR, LAST_HOUR] = (process.env.POST_HOURS || '8-23').split('-').map(Number);
+const [FIRST_HOUR, LAST_HOUR] = (process.env.POST_HOURS || '9-21').split('-').map(Number);
 const pacificHour = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
 
 // Throttling and quota errors clear on their own; wait them out.

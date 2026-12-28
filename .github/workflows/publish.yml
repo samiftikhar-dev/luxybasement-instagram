@@ -18,15 +18,15 @@ on:
         default: '20'
       interval_minutes:
         description: 'burst and drip: minutes between posts'
-        default: '30'
+        default: '240'
 
 permissions:
   contents: write
   actions: write
 
 env:
-  # Pace the watchdog restarts with.
-  DRIP_INTERVAL: '30'
+  # Curated luxury cadence: one feed post every 4 hours (9am-9pm Pacific = ~3/day).
+  DRIP_INTERVAL: '240'
 
 jobs:
   watchdog:
@@ -122,12 +122,10 @@ jobs:
               git add blocked.txt && git commit -qm "Stop posting: Instagram blocked the account or token" && git pull -q --rebase && git push -q
               exit 1
             fi
-            # Start any Reel or carousel that is due: GitHub's own cron for them
-            # skips runs, but this loop never stops. Then tag what just went up.
+            # Start any Reel or carousel that is due.
             for job in $(node due.mjs); do
               gh workflow run "${job}s.yml" --ref main -f mode=post || true
             done
-            gh workflow run tag.yml --ref main -f count=3 || true
             if [ "$MODE" = burst ] && [ "$i" -ge "$COUNT" ]; then exit 0; fi
             if [ "$MODE" = drip ] && [ $(( $(date +%s) - started )) -gt $(( 300 * 60 )) ]; then
               echo "Restarting to stay inside GitHub's time limit."
