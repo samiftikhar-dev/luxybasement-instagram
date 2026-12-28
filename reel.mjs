@@ -419,11 +419,15 @@ async function main() {
 
   if (MODE === 'post') {
     if (!TOKEN) { console.log('IG_ACCESS_TOKEN is not set.'); return; }
+    const force = process.env.FORCE_POST === 'true';
     const hour = pacificHour();
-    if (hour < 9 || hour >= 21) { console.log('Outside posting hours.'); process.exit(75); }
+    if (!force && (hour < 9 || hour >= 21)) { console.log('Outside posting hours.'); process.exit(75); }
     const since = minutesSinceLast(Object.values(done));
-    if (since < REEL_GAP_MIN) { console.log(`Last reel was ${Math.round(since)} minutes ago; not posting another yet.`); process.exit(75); }
-    const [item] = nextItems(feed, done, 1);
+    if (!force && since < REEL_GAP_MIN) { console.log(`Last reel was ${Math.round(since)} minutes ago; not posting another yet.`); process.exit(75); }
+    const wanted = (process.env.HANDLES || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const [item] = wanted.length
+      ? wanted.map((h) => feed.find((i) => i.handle === h && i.inStock)).filter(Boolean)
+      : nextItems(feed, done, 1);
     if (!item) { console.log('Every piece in stock already has a reel.'); return; }
 
     const { id: igId } = await api('me', { params: { fields: 'id' } });

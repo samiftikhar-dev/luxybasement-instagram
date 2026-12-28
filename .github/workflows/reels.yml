@@ -18,8 +18,12 @@ on:
         description: 'preview: how many to render'
         default: '2'
       handles:
-        description: 'preview: specific product handles, comma separated (optional)'
+        description: 'specific product handles, comma separated (optional)'
         default: ''
+      force:
+        description: 'post immediately outside 9am-9pm Pacific hours'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -56,6 +60,7 @@ jobs:
           MODE: ${{ github.event.inputs.mode || 'post' }}
           REEL_COUNT: ${{ github.event.inputs.count || '2' }}
           HANDLES: ${{ github.event.inputs.handles || '' }}
+          FORCE_POST: ${{ github.event.inputs.force || 'false' }}
         run: |
           ffmpeg -version | head -1
           rc=0; node reel.mjs || rc=$?
