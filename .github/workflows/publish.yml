@@ -127,11 +127,17 @@ jobs:
               gh workflow run "${job}s.yml" --ref main -f mode=post || true
             done
             if [ "$MODE" = burst ] && [ "$i" -ge "$COUNT" ]; then exit 0; fi
-            if [ "$MODE" = drip ] && [ $(( $(date +%s) - started )) -gt $(( 300 * 60 )) ]; then
-              echo "Restarting to stay inside GitHub's time limit."
-              gh workflow run publish.yml --ref main -f mode=drip -f interval_minutes="$INTERVAL"
-              exit 0
-            fi
-            # A quota pause (75) just waits for the next interval like any other.
-            sleep $(( INTERVAL * 60 ))
+            # Sleep in 15-minute slices so long intervals (e.g. 240 min) never hit GitHub's 355m runner cap.
+            slept=0
+            while [ "$slept" -lt "$INTERVAL" ]; do
+              if [ "$MODE" = drip ] && [ $(( $(date +%s) - started )) -gt $(( 280 * 60 )) ]; then
+                echo "Restarting to stay inside GitHub's time limit."
+                gh workflow run publish.yml --ref main -f mode=drip -f interval_minutes="$INTERVAL"
+                exit 0
+              fi
+              chunk=$(( INTERVAL - slept ))
+              [ "$chunk" -gt 15 ] && chunk=15
+              sleep $(( chunk * 60 ))
+              slept=$(( slept + chunk ))
+            done
           done
