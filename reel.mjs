@@ -163,8 +163,8 @@ export async function renderReel(item, outPath, pick = 0) {
   }
 
   // Editorial main gallery canvas: alabaster bg, crisp white mat, architectural 2px border, refined typography
-  const titleY = MAT_Y + MAT_SIZE + 132;
-  const priceY = titleY + title.length * 46 + 18;
+  const titleY = MAT_Y + MAT_SIZE + 152;
+  const priceY = titleY + title.length * 44 + 26;
   const fadeIn = 'min(1,t/0.55)';
   const mainOverlays = [
     // White gallery print mat + delicate champagne-stone frame
