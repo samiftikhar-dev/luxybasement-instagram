@@ -1,9 +1,10 @@
 {
  "shop:chanel-green-quilted-lambskin-leather-mini-cocovado-scarf-chain-flap-bag": {
-  "status": "failed",
+  "status": "published",
   "title": "Chanel Green Quilted Lambskin Leather Mini Cocovado Scarf Chain Flap Bag",
-  "attempts": 1,
-  "error": "POST 17841422120385409/media_publish failed: An unexpected error has occurred. Please retry your request later. (code 2)",
-  "lastTried": "2026-12-28T17:14:07.452Z"
+  "mediaId": "18139878223813254",
+  "at": "2026-12-28T17:13:55+0000",
+  "permalink": "https://www.instagram.com/p/DhgAz5Gmkq8/",
+  "note": "found already on the account"
  }
 }
