@@ -244,7 +244,7 @@ export async function renderReel(item, outPath, pick = 0) {
   f.push(`color=c=${ACCENT}:s=${STAGE_W}x3:d=${slides}:r=${FPS},format=rgb24[bar]`);
   f.push(`[c2][bar]overlay=x='${STAGE_X - STAGE_W}+${STAGE_W}*min(1,t/${slides.toFixed(3)})':y=${progY}:shortest=1[c3]`);
   // Mask left overflow of sliding bar so it starts cleanly at STAGE_X
-  f.push(`[c3]drawbox=x=0:y=${progY - 2}:w=${STAGE_X}:h=8:color=${BG}:t=fill,format=yuv420p[main]`);
+  f.push(`[c3]drawbox=x=0:y=${progY - 2}:w=${STAGE_X}:h=8:color=${BG}:t=fill:replace=1,format=yuv420p[main]`);
 
   // Couture Dark Obsidian End Card (high-contrast luxury finale)
   const endTitle = wrap(shortTitle(item), 32, 2);
