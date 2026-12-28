@@ -1,24 +1,13 @@
 /**
- * Turns a shop piece into a 9:16 Reel and, in post mode, publishes it.
+ * Turns a Luxybit flagship piece into an editorial 9:16 luxury Reel.
  *
- * Reels are the one format Instagram shows to people who don't follow the
- * account, which is the point: a feed post reaches the handful of followers,
- * a Reel can reach anyone browsing luxury resale.
+ * Aesthetic: warm museum-paper alabaster canvas (#FAF8F5), crisp white gallery
+ * mat with architectural champagne-stone hairline framing (#DDD6CA), varied slow
+ * cinema camera moves (pull-back, drift, push-in), Playfair Display serif
+ * designer headlines, and a minimalist luxury boutique invitation end card.
  *
- * The video is built from the listing's own photos (the same square crops the
- * feed posts use, so the photo rules in feed.mjs apply unchanged): each photo
- * drifts slowly in, they cross-fade, and an end card gives brand, price and the
- * offers line. Everything sits inside Instagram's Reels safe zone, clear of the
- * caption and buttons Instagram draws over the bottom and right edge.
- *
- * Posting hosts the video briefly on jsDelivr (see hostVideo).
- * Rendering needs ffmpeg; the workflow installs it on the GitHub runner. Fonts
- * are the site's own (Playfair Display, Space Grotesk; OFL, in fonts/).
- *
- * MODE=preview  render REEL_COUNT reels (or the pieces in HANDLES) to previews/.
- * MODE=post     render the next piece and publish it as a Reel; reels.json
- *               records what has gone out. Exit 75 = quota or posting-hours
- *               pause, 76 = blocked, as in publish.mjs.
+ * MODE=preview  render REEL_COUNT reels (or HANDLES) + frame/end stills to previews/.
+ * MODE=post     render the next piece and publish as a Reel; records in reels.json.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
@@ -26,30 +15,38 @@ import { join } from 'node:path';
 import { loadFeed, captionFor, photosFor, postTitle } from './feed.mjs';
 import { REEL_GAP_MIN, minutesSinceLast } from './due.mjs';
 
-/** A piece that is still in stock gets a new Reel once its last one is this many days old. */
 const REFRESH_DAYS = 30;
-
 const MODE = process.env.MODE || 'preview';
 const API = 'https://graph.instagram.com/v23.0';
 const TOKEN = process.env.IG_ACCESS_TOKEN;
 
 const W = 1080, H = 1920, FPS = 30;
-const PHOTO = 960;                 // square photo panel
-const PHOTO_X = (W - PHOTO) / 2, PHOTO_Y = 300;
-const SLIDE = 2.0, FADE = 0.45;    // seconds per photo, cross-fade length
-const END = 2.8;                   // end card
+// Framed gallery mat inside Instagram Reels safe zone
+const MAT_X = 70, MAT_Y = 265, MAT_SIZE = 940;
+const PHOTO_PAD = 20;
+const PHOTO = MAT_SIZE - PHOTO_PAD * 2; // 900x900 uncropped inside white mat
+const PHOTO_X = MAT_X + PHOTO_PAD, PHOTO_Y = MAT_Y + PHOTO_PAD;
+
+const SLIDE = 2.4, FADE = 0.6;
+const END = 3.0;
 const MAX_PHOTOS = 4;
-// Where to find us, on the end card and in every Reel caption.
-const FIND_US = ['luxybit.com   ·   luxybit.com/collections/outlet', 'eBay: luxybit   ·   Poshmark: @luxybit'];
+
 const REEL_SHOP_LINE = 'Shop at luxybit.com (link in bio), or find us on eBay: luxybit and Poshmark: @luxybit.';
 
-// Editorial Luxybit light luxury palette (matches luxybit.com Prestige theme).
-const BG = '0xF7F5F0', ACCENT = '0x8A7960', TEXT = '0x1C1B1B', MUTED = '0x6A6A6A';
-const SERIF = 'fonts/PlayfairDisplay.ttf', SANS = 'fonts/SpaceGrotesk.ttf';
+// Editorial Luxybit palette (matches luxybit.com Prestige luxury aesthetic)
+const BG = '0xFAF8F5';       // Warm gallery alabaster
+const MAT_BG = '0xFFFFFF';   // Crisp gallery print mat
+const RULE = '0xDDD6CA';     // Architectural champagne hairline
+const RULE_INNER = '0xEAE4DA';
+const INK = '0x1A1918';      // Deep obsidian editorial ink
+const BODY = '0x4A4641';     // Soft charcoal body ink
+const TAUPE = '0x8C7B65';    // Luxury taupe accent
+
+const SERIF = 'fonts/PlayfairDisplay.ttf';
+const SANS = 'fonts/SpaceGrotesk.ttf';
 
 const money = (n) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0 });
 
-/** Greedy word wrap to at most `lines` lines, ending in an ellipsis if cut. */
 function wrap(text, width, lines) {
   const out = [];
   let line = '';
@@ -66,11 +63,9 @@ function wrap(text, width, lines) {
   return out;
 }
 
-/** The title without its leading brand name, which the brand line already shows. */
 function shortTitle(item) {
   const t = postTitle(item.title);
-  // Compare without accents: the shop may say "Hermes" where a title says "Hermès".
-  const plain = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const brand = plain(item.brand || '');
   return brand && plain(t).startsWith(brand) ? t.slice(brand.length).trim() : t;
 }
@@ -83,26 +78,14 @@ async function download(url, path) {
   writeFileSync(path, Buffer.from(await res.arrayBuffer()));
 }
 
-/**
- * drawtext from a file, so titles with quotes, colons or percent signs need no
- * escaping. Every drawn string goes through here.
- */
 function textFilter(dir, name, text, { font, size, color, y, x = '(w-text_w)/2', alpha }) {
   const file = join(dir, `${name}.txt`);
   writeFileSync(file, text);
-  return `drawtext=fontfile=${font}:textfile=${file.replace(/\\/g, "/")}:fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}:expansion=none` +
+  return `drawtext=fontfile=${font}:textfile=${file.replace(/\\/g, '/')}:fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}:expansion=none` +
     (alpha ? `:alpha='${alpha}'` : '');
 }
 
-/**
- * Background music: royalty-free instrumentals from Pixabay Music (free for
- * commercial use, no credit needed), listed in music.json and rotated Reel by
- * Reel. Pixabay's licence doesn't allow re-sharing the raw files, so each one
- * is fetched when needed rather than kept in this public repo. If a download
- * fails, the Reel goes out with a silent track instead.
- */
 const MUSIC = existsSync('music.json') ? JSON.parse(readFileSync('music.json', 'utf8')) : [];
-// Skip the slow intro most tracks open with.
 const MUSIC_START = 8;
 
 async function musicFor(pick) {
@@ -121,6 +104,27 @@ async function musicFor(pick) {
   }
 }
 
+/** Four varied, silky cinema camera moves so slides feel curated, never robotic. */
+function motionFilter(inputIdx, slideFrames, variant) {
+  const s = `${PHOTO}x${PHOTO}`;
+  const frac = `on/${Math.max(1, slideFrames - 1)}`;
+  let zp;
+  if (variant % 4 === 0) {
+    // Gentle luxury pull-back reveal (1.07 -> 1.00)
+    zp = `z='1.07-0.07*(${frac})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
+  } else if (variant % 4 === 1) {
+    // Subtle gallery drift left -> right at 1.06x
+    zp = `z='1.06':x='(iw-iw/zoom)*0.25 + (iw-iw/zoom)*0.50*(${frac})':y='ih/2-(ih/zoom/2)'`;
+  } else if (variant % 4 === 2) {
+    // Gentle push-in (1.00 -> 1.06)
+    zp = `z='1.00+0.06*(${frac})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
+  } else {
+    // Subtle gallery drift right -> left at 1.06x
+    zp = `z='1.06':x='(iw-iw/zoom)*0.75 - (iw-iw/zoom)*0.50*(${frac})':y='ih/2-(ih/zoom/2)'`;
+  }
+  return `[${inputIdx}:v]scale=1800:1800,setsar=1,zoompan=${zp}:d=1:s=${s}:fps=${FPS},trim=duration=${SLIDE},setpts=PTS-STARTPTS,format=yuv420p[p${inputIdx}]`;
+}
+
 export async function renderReel(item, outPath, pick = 0) {
   const photos = photosFor(item).slice(0, MAX_PHOTOS);
   if (photos.length < 2) throw new Error('needs at least two photos');
@@ -136,77 +140,79 @@ export async function renderReel(item, outPath, pick = 0) {
   }
 
   const n = files.length;
-  // Opens on a collage of the piece's photos (2x2, or one tall plus two when there are three).
-  const collage = n >= 3 ? files.slice(0, Math.min(n, 4)) : [];
-  const segs = n + (collage.length ? 1 : 0);
-  const slides = segs * SLIDE - (segs - 1) * FADE;
+  const slideFrames = Math.round(SLIDE * FPS);
+  const slides = n * SLIDE - (n - 1) * FADE;
   const total = slides + END - FADE;
   const brand = (item.brand || 'Luxybit').trim();
-  const title = wrap(shortTitle(item), 40, 2);
+  const title = wrap(shortTitle(item), 38, 2);
   const price = money(item.price);
+  const kicker = item.condition ? spaced(`${item.condition}  ·  One of One`) : spaced('Curated In-House  ·  One of One');
 
   const photoIn = (f) => ['-loop', '1', '-framerate', String(FPS), '-t', String(SLIDE), '-i', f];
-  const inputs = [...files, ...collage].flatMap(photoIn);
-  const audioIdx = n + collage.length;
+  const inputs = files.flatMap(photoIn);
+  const audioIdx = n;
   const f = [];
 
-  // Each photo: upscaled first so the slow zoom is smooth, then a gentle push-in.
-  files.forEach((_, i) => {
-    f.push(`[${i}:v]scale=1920:1920,setsar=1,zoompan=z='1+0.0015*on':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${PHOTO}x${PHOTO}:fps=${FPS},trim=duration=${SLIDE},setpts=PTS-STARTPTS,format=yuv420p[p${i}]`);
-  });
-  const labels = files.map((_, i) => `p${i}`);
-  if (collage.length) {
-    const CELL = (PHOTO - 12) / 2;
-    const cells = collage.length === 4
-      ? [[0, 0, CELL, CELL], [CELL + 12, 0, CELL, CELL], [0, CELL + 12, CELL, CELL], [CELL + 12, CELL + 12, CELL, CELL]]
-      : [[0, 0, CELL, PHOTO], [CELL + 12, 0, CELL, CELL], [CELL + 12, CELL + 12, CELL, CELL]];
-    cells.forEach(([, , w, h], i) => f.push(`[${n + i}:v]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1[k${i}]`));
-    f.push(`color=c=${BG}:s=${PHOTO}x${PHOTO}:d=${SLIDE}:r=${FPS},format=yuv420p[kb]`);
-    let base = 'kb';
-    cells.forEach(([x, y], i) => { f.push(`[${base}][k${i}]overlay=${x}:${y}[kc${i}]`); base = `kc${i}`; });
-    f.push(`[${base}]format=yuv420p,trim=duration=${SLIDE},setpts=PTS-STARTPTS[pc]`);
-    labels.unshift('pc');
-  }
-  let last = labels[0];
-  for (let i = 1; i < labels.length; i++) {
-    const out = i === labels.length - 1 ? 'slides' : `x${i}`;
-    f.push(`[${last}][${labels[i]}]xfade=transition=fade:duration=${FADE}:offset=${(i * (SLIDE - FADE)).toFixed(3)}[${out}]`);
+  files.forEach((_, i) => f.push(motionFilter(i, slideFrames, i)));
+
+  let last = 'p0';
+  for (let i = 1; i < n; i++) {
+    const out = i === n - 1 ? 'slides' : `x${i}`;
+    f.push(`[${last}][p${i}]xfade=transition=fade:duration=${FADE}:offset=${(i * (SLIDE - FADE)).toFixed(3)}[${out}]`);
     last = out;
   }
-  if (labels.length === 1) f.push('[p0]copy[slides]');
 
-  // Main frame: photo panel with the piece's details beneath, inside the safe zone.
-  const main = [
-    textFilter(dir, 'm_head', spaced('Luxybit'), { font: SANS, size: 30, color: ACCENT, y: 190 }),
-    textFilter(dir, 'm_brand', brand.toUpperCase(), { font: SERIF, size: 62, color: TEXT, y: PHOTO_Y + PHOTO + 50 }),
-    ...title.map((line, i) => textFilter(dir, `m_t${i}`, line, { font: SANS, size: 36, color: TEXT, y: PHOTO_Y + PHOTO + 140 + i * 50 })),
-    textFilter(dir, 'm_price', price, { font: SERIF, size: 50, color: TEXT, y: PHOTO_Y + PHOTO + 150 + title.length * 50 + 20 }),
+  // Editorial main gallery canvas: alabaster bg, crisp white mat, architectural 2px border, refined typography
+  const titleY = MAT_Y + MAT_SIZE + 132;
+  const priceY = titleY + title.length * 46 + 18;
+  const fadeIn = 'min(1,t/0.55)';
+  const mainOverlays = [
+    // White gallery print mat + delicate champagne-stone frame
+    `drawbox=x=${MAT_X}:y=${MAT_Y}:w=${MAT_SIZE}:h=${MAT_SIZE}:color=${MAT_BG}:t=fill`,
+    `drawbox=x=${MAT_X}:y=${MAT_Y}:w=${MAT_SIZE}:h=${MAT_SIZE}:color=${RULE}:t=2`,
+    // Subtle header hairline divider under LUXYBIT
+    `drawbox=x=495:y=222:w=90:h=2:color=${RULE}:t=fill`,
+    // Subtle footer hairline divider between photo mat and typography
+    `drawbox=x=160:y=${MAT_Y + MAT_SIZE + 28}:w=760:h=1:color=${RULE}:t=fill`,
+    textFilter(dir, 'm_head', spaced('Luxybit'), { font: SANS, size: 26, color: TAUPE, y: 174 }),
+    textFilter(dir, 'm_kicker', kicker, { font: SANS, size: 20, color: TAUPE, y: MAT_Y + MAT_SIZE + 48, alpha: fadeIn }),
+    textFilter(dir, 'm_brand', brand.toUpperCase(), { font: SERIF, size: 58, color: INK, y: MAT_Y + MAT_SIZE + 82, alpha: fadeIn }),
+    ...title.map((line, i) => textFilter(dir, `m_t${i}`, line, { font: SANS, size: 30, color: BODY, y: titleY + i * 44, alpha: fadeIn })),
+    textFilter(dir, 'm_price', price, { font: SERIF, size: 44, color: INK, y: priceY, alpha: fadeIn }),
   ];
+
   f.push(`color=c=${BG}:s=${W}x${H}:d=${slides}:r=${FPS},format=yuv420p[c0]`);
-  f.push(`[c0][slides]overlay=${PHOTO_X}:${PHOTO_Y}:shortest=1,${main.join(',')}[main]`);
+  // Draw mat + border + text onto canvas, then overlay animated photo cleanly inside the white mat
+  f.push(`[c0]${mainOverlays.join(',')}[c1]`);
+  f.push(`[c1][slides]overlay=${PHOTO_X}:${PHOTO_Y}:shortest=1[main]`);
 
-  // End card: editorial Luxybit closer.
-  const endTitle = wrap(shortTitle(item), 34, 3);
-  const top = 600;
-  const end = [
-    textFilter(dir, 'e_head', spaced('Luxybit'), { font: SANS, size: 30, color: ACCENT, y: top - 140 }),
-    textFilter(dir, 'e_brand', brand.toUpperCase(), { font: SERIF, size: 84, color: TEXT, y: top }),
-    ...endTitle.map((line, i) => textFilter(dir, `e_t${i}`, line, { font: SANS, size: 40, color: TEXT, y: top + 140 + i * 56 })),
-    textFilter(dir, 'e_price', price, { font: SERIF, size: 72, color: TEXT, y: top + 170 + endTitle.length * 56 + 30 }),
-    textFilter(dir, 'e_offer', 'Reuse. Relove. Authentic Luxury.', { font: SANS, size: 36, color: ACCENT, y: top + 320 + endTitle.length * 56 + 40 }),
-    textFilter(dir, 'e_tap', 'Shop via the link in bio', { font: SANS, size: 32, color: MUTED, y: top + 380 + endTitle.length * 56 + 50 }),
-    textFilter(dir, 'e_find', spaced('Find us'), { font: SANS, size: 26, color: ACCENT, y: top + 380 + endTitle.length * 56 + 150 }),
-    ...FIND_US.map((line, i) => textFilter(dir, `e_f${i}`, line, { font: SANS, size: 34, color: TEXT, y: top + 380 + endTitle.length * 56 + 205 + i * 55 })),
+  // Minimalist luxury boutique invitation end card
+  const endTitle = wrap(shortTitle(item), 34, 2);
+  const endFade = 'min(1,t/0.50)';
+  const endDecor = [
+    // Double architectural border
+    `drawbox=x=76:y=220:w=928:h=1420:color=${RULE}:t=2`,
+    `drawbox=x=92:y=236:w=896:h=1388:color=${RULE_INNER}:t=1`,
+    // Centered editorial rule below LUXYBIT
+    `drawbox=x=485:y=638:w=110:h=2:color=${TAUPE}:t=fill`,
+    // Subtle lower rule before URL
+    `drawbox=x=495:y=1185:w=90:h=1:color=${RULE}:t=fill`,
+    textFilter(dir, 'e_head', spaced('Luxybit'), { font: SERIF, size: 64, color: INK, y: 530, alpha: endFade }),
+    textFilter(dir, 'e_tag', 'Reuse. Relove. Authentic Luxury.', { font: SERIF, size: 34, color: TAUPE, y: 672, alpha: endFade }),
+    textFilter(dir, 'e_brand', spaced(brand), { font: SANS, size: 24, color: TAUPE, y: 830, alpha: endFade }),
+    ...endTitle.map((line, i) => textFilter(dir, `e_t${i}`, line, { font: SERIF, size: 40, color: INK, y: 882 + i * 54, alpha: endFade })),
+    textFilter(dir, 'e_price', price, { font: SANS, size: 36, color: BODY, y: 904 + endTitle.length * 54 + 14, alpha: endFade }),
+    textFilter(dir, 'e_url', 'luxybit.com', { font: SERIF, size: 42, color: INK, y: 1235, alpha: endFade }),
+    textFilter(dir, 'e_sub', spaced('Shop via link in bio  ·  One of one'), { font: SANS, size: 20, color: TAUPE, y: 1308, alpha: endFade }),
   ];
-  f.push(`color=c=${BG}:s=${W}x${H}:d=${END}:r=${FPS},format=yuv420p,${end.join(',')}[end]`);
+  f.push(`color=c=${BG}:s=${W}x${H}:d=${END}:r=${FPS},format=yuv420p,${endDecor.join(',')}[end]`);
   f.push(`[main][end]xfade=transition=fade:duration=${FADE}:offset=${(slides - FADE).toFixed(3)},format=yuv420p[v]`);
 
-  // Music, faded in and out, or a silent track (players expect audio either way).
   const music = await musicFor(pick);
   const audio = music
     ? ['-ss', String(MUSIC_START), '-t', total.toFixed(3), '-i', music.file]
     : ['-f', 'lavfi', '-t', total.toFixed(3), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'];
-  f.push(`[${audioIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,afade=t=in:d=0.4,afade=t=out:st=${(total - 1.2).toFixed(3)}:d=1.2,volume=0.85[a]`);
+  f.push(`[${audioIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,afade=t=in:d=0.6,afade=t=out:st=${(total - 1.4).toFixed(3)}:d=1.4,volume=0.80[a]`);
 
   execFileSync('ffmpeg', [
     '-y', '-loglevel', 'error',
@@ -244,12 +250,6 @@ async function api(path, { method = 'GET', params = {} } = {}) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * Instagram (with Instagram Login) only takes a Reel from a public URL. So the
- * video is pushed alone to a throwaway branch, reel-media, and served through
- * jsDelivr's free CDN, which sends the video/mp4 type Instagram wants. Each
- * Reel force-pushes over the last, so nothing piles up in the repository.
- */
 async function hostVideo(file, name) {
   const repo = process.env.GITHUB_REPOSITORY;
   const token = process.env.GH_TOKEN;
@@ -300,17 +300,10 @@ async function publishReel(igId, videoUrl, caption) {
   }
 }
 
-/**
- * Next pieces to reel: in stock, at least two usable photos, not reeled yet.
- * More photos first (a better video), but never the same brand or category as
- * the last few Reels, so the feed doesn't run five pairs of boots in a row.
- */
 function nextItems(feed, done, count) {
-  // A failed reel gets one more try; after that it is "skipped".
   let pool = feed.filter((i) => i.inStock && (!done[i.handle] || done[i.handle].status === 'failed') && photosFor(i).length >= 2);
   pool.sort((a, b) => Math.min(photosFor(b).length, 4) - Math.min(photosFor(a).length, 4));
   if (!pool.length) {
-    // Everything in stock has had a reel: freshen the pieces whose last reel is old, oldest first.
     const cutoff = Date.now() - REFRESH_DAYS * 86400000;
     pool = feed
       .filter((i) => i.inStock && done[i.handle]?.status === 'published' && Date.parse(done[i.handle].at) < cutoff && photosFor(i).length >= 2)
@@ -351,8 +344,7 @@ async function main() {
       const out = join('previews', `${item.handle}.mp4`);
       const pick = Object.keys(done).length + items.indexOf(item);
       const { seconds, photos, music } = await renderReel(item, out, pick);
-      // Stills of the photo frame and the end card, for a quick look at layout.
-      for (const [name, at] of [['frame', 1.5], ['end', seconds - 0.8]]) {
+      for (const [name, at] of [['frame', 1.2], ['end', seconds - 0.8]]) {
         execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(at), '-i', out, '-frames:v', '1', '-vf', 'scale=540:-1', join('previews', `${item.handle}.${name}.jpg`)]);
       }
       writeFileSync(join('previews', `${item.handle}.txt`), captionFor(item, Object.keys(done).length).replace('Shop at luxybit.com via the link in bio.', REEL_SHOP_LINE));
@@ -364,7 +356,7 @@ async function main() {
   if (MODE === 'post') {
     if (!TOKEN) { console.log('IG_ACCESS_TOKEN is not set.'); return; }
     const hour = pacificHour();
-    if (hour < 8 || hour >= 23) { console.log('Outside posting hours.'); process.exit(75); }
+    if (hour < 9 || hour >= 21) { console.log('Outside posting hours.'); process.exit(75); }
     const since = minutesSinceLast(Object.values(done));
     if (since < REEL_GAP_MIN) { console.log(`Last reel was ${Math.round(since)} minutes ago; not posting another yet.`); process.exit(75); }
     const [item] = nextItems(feed, done, 1);

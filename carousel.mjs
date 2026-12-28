@@ -31,7 +31,7 @@ const REPEAT_DAYS = 14;
 const MIN_PIECES = 4, MAX_PIECES = 9;      // Instagram allows 10 slides; one is the cover
 
 const W = 1080, H = 1350;                   // 4:5, the tallest feed shape
-const BG = '0xF7F5F0', ACCENT = '0x8A7960', TEXT = '0x1C1B1B', MUTED = '0x6A6A6A';
+const BG = '0xFAF8F5', MAT = '0xFFFFFF', RULE = '0xDDD6CA', ACCENT = '0x8C7B65', TEXT = '0x1A1918', MUTED = '0x6F6A63';
 const SERIF = 'fonts/PlayfairDisplay.ttf', SANS = 'fonts/SpaceGrotesk.ttf';
 
 const money = (n) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0 });
@@ -140,29 +140,34 @@ async function download(url, path) {
   writeFileSync(path, Buffer.from(await res.arrayBuffer()));
 }
 
-/** One piece: photo, then brand, name and price beneath. */
+/** One piece: gallery-framed photo, then brand, name and price beneath. */
 function productSlide(dir, item, photo, out, n) {
   const title = wrap(shortTitle(item), 40, 2);
   const draw = [
-    text(dir, `b${n}`, (item.brand || 'Luxybit').toUpperCase(), { font: SERIF, size: 52, color: TEXT, y: 1050 }),
-    ...title.map((l, i) => text(dir, `t${n}_${i}`, l, { font: SANS, size: 34, color: TEXT, y: 1135 + i * 46 })),
-    text(dir, `p${n}`, money(item.price), { font: SERIF, size: 44, color: ACCENT, y: 1150 + title.length * 46 + 14 }),
+    `drawbox=x=76:y=96:w=928:h=928:color=${MAT}:t=fill`,
+    `drawbox=x=76:y=96:w=928:h=928:color=${RULE}:t=2`,
+    `drawbox=x=495:y=68:w=90:h=1:color=${RULE}:t=fill`,
+    text(dir, `h${n}`, spaced('Luxybit'), { font: SANS, size: 20, color: ACCENT, y: 36 }),
+    text(dir, `b${n}`, (item.brand || 'Luxybit').toUpperCase(), { font: SERIF, size: 50, color: TEXT, y: 1052 }),
+    ...title.map((l, i) => text(dir, `t${n}_${i}`, l, { font: SANS, size: 30, color: MUTED, y: 1126 + i * 42 })),
+    text(dir, `p${n}`, money(item.price), { font: SERIF, size: 42, color: TEXT, y: 1140 + title.length * 42 + 12 }),
   ];
   ffmpeg([
     '-f', 'lavfi', '-i', `color=c=${BG}:s=${W}x${H}`, '-i', photo,
-    '-filter_complex', `[1:v]scale=900:900[ph];[0:v][ph]overlay=90:110,${draw.join(',')}`,
+    '-filter_complex', `[1:v]scale=892:892[ph];[0:v]${draw.join(',')}[bg];[bg][ph]overlay=94:114`,
     '-frames:v', '1', '-q:v', '2', out,
   ]);
 }
 
-/** Cover: the theme over a two-by-two grid of the first four pieces. */
+/** Cover: editorial Luxury gallery cover over a framed 2x2 grid of the first four pieces. */
 function coverSlide(dir, theme, photos, out) {
   const title = wrap(theme.title, 22, 2);
   const draw = [
-    text(dir, 'c_head', spaced('Luxybit'), { font: SANS, size: 26, color: ACCENT, y: 70 }),
-    ...title.map((l, i) => text(dir, `c_t${i}`, l, { font: SERIF, size: 78, color: TEXT, y: 130 + i * 92 })),
-    text(dir, 'c_sub', `${theme.items.length} curated pieces  ·  each one of one`, { font: SANS, size: 32, color: MUTED, y: 150 + title.length * 92 + 10 }),
-    text(dir, 'c_swipe', 'Swipe to explore  →', { font: SANS, size: 28, color: ACCENT, y: 1290 }),
+    `drawbox=x=490:y=108:w=100:h=1:color=${RULE}:t=fill`,
+    text(dir, 'c_head', spaced('Luxybit'), { font: SANS, size: 24, color: ACCENT, y: 66 }),
+    ...title.map((l, i) => text(dir, `c_t${i}`, l, { font: SERIF, size: 74, color: TEXT, y: 128 + i * 88 })),
+    text(dir, 'c_sub', `${theme.items.length} curated pieces  ·  each one of one`, { font: SANS, size: 28, color: MUTED, y: 146 + title.length * 88 + 10 }),
+    text(dir, 'c_swipe', spaced('Swipe to explore  →'), { font: SANS, size: 22, color: ACCENT, y: 1292 }),
   ];
   const top = 170 + title.length * 92 + 80;
   const cell = Math.min(440, Math.floor((1250 - top - 20) / 2));
