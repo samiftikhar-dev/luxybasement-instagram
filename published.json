@@ -20,5 +20,12 @@
   "mediaId": "18138038194666582",
   "at": "2026-12-29T02:00:57.077Z",
   "permalink": "https://www.instagram.com/p/Dhg9JjalYkF/"
+ },
+ "shop:prada-white-leather-and-re-nylon-monolith-combat-boots-with-pouch": {
+  "status": "failed",
+  "title": "Prada White Leather and Re-Nylon Monolith Combat Boots with Pouch 37",
+  "attempts": 1,
+  "error": "POST 17841422120385409/media_publish failed: An unexpected error has occurred. Please retry your request later. (code 2)",
+  "lastTried": "2026-12-29T17:04:02.027Z"
  }
 }
