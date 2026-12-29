@@ -1,9 +1,7 @@
 name: Instagram themed carousels
 
 on:
-  # One themed carousel a day at 12:30pm Pacific (PST).
-  schedule:
-    - cron: '30 20 * * *'
+  # Triggered solely by publish.yml via due.mjs (single scheduler — zero overlap) or manual dispatch.
   workflow_dispatch:
     inputs:
       mode:

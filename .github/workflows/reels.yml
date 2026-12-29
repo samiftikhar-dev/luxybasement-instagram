@@ -4,9 +4,7 @@ name: Instagram Reels
 # runner each time) and posts them. Separate from publish.yml so a long drip run never
 # holds a Reel back.
 on:
-  # Two Reels a day: 10am and 4pm Pacific (PST).
-  schedule:
-    - cron: '0 18,0 * * *'
+  # Triggered solely by publish.yml via due.mjs (single scheduler — zero overlap) or manual dispatch.
   workflow_dispatch:
     inputs:
       mode:

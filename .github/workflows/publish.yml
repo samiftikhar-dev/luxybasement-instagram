@@ -122,8 +122,12 @@ jobs:
               git add blocked.txt && git commit -qm "Stop posting: Instagram blocked the account or token" && git pull -q --rebase && git push -q
               exit 1
             fi
-            # Reels and Carousels run strictly on their own schedules (reels.yml / carousels.yml)
-            # so a single scheduler owns each format and never double-triggers.
+            # Single reliable scheduler: publish.yml dispatches reels.yml & carousels.yml
+            # via due.mjs (both workflows have their flaky cron schedules removed so only
+            # one scheduler ever triggers them, with 3h fail cooldown + live dedupe).
+            for job in $(node due.mjs); do
+              gh workflow run "${job}s.yml" --ref main -f mode=post || true
+            done
             if [ "$MODE" = burst ] && [ "$i" -ge "$COUNT" ]; then exit 0; fi
             # Sleep in 15-minute slices so long intervals (e.g. 240 min) never hit GitHub's 355m runner cap.
             slept=0
