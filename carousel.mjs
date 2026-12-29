@@ -302,6 +302,19 @@ async function publish(igId, urls, caption) {
   }
 }
 
+const norm = (s = '') => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+async function findLiveCarousel(igId, themeTitle, limit = 30) {
+  const { data = [] } = await api(`${igId}/media`, { params: { fields: 'id,caption,permalink,timestamp', limit: String(limit) } });
+  const prefix = norm(themeTitle);
+  const cutoff = Date.now() - REPEAT_DAYS * 864e5;
+  return data.find((m) =>
+    m.caption
+    && norm(m.caption.split('\n')[0]).startsWith(prefix)
+    && (!m.timestamp || Date.parse(m.timestamp) >= cutoff)
+  ) || null;
+}
+
 const pacificHour = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
 
 async function main() {
@@ -323,11 +336,22 @@ async function main() {
 
   if (!TOKEN) { console.log('IG_ACCESS_TOKEN is not set.'); return; }
   const hour = pacificHour();
-  if (hour < 8 || hour >= 23) { console.log('Outside posting hours.'); process.exit(75); }
+  if (hour < 9 || hour >= 21) { console.log('Outside posting hours.'); process.exit(75); }
 
   const since = minutesSinceLast(done);
-  if (since < CAROUSEL_GAP_MIN) { console.log(`Last carousel was ${Math.round(since)} minutes ago; not posting another yet.`); process.exit(75); }
-  const { id: igId } = await api('me', { params: { fields: 'id' } });
+  if (since < CAROUSEL_GAP_MIN) { console.log(`Last carousel attempt was ${Math.round(since)} minutes ago; waiting.`); process.exit(75); }
+  const me = await api('me', { params: { fields: 'user_id,username' } });
+  const igId = me.user_id || me.id;
+
+  // Never repost a themed carousel that already went live (e.g. after a Meta code 2 error).
+  const existing = await findLiveCarousel(igId, theme.title, 30);
+  if (existing) {
+    done.push({ theme: theme.key, title: theme.title, handles: theme.items.map((i) => i.handle), at: existing.timestamp || new Date().toISOString(), status: 'published', mediaId: existing.id, permalink: existing.permalink, note: 'found already on the account' });
+    writeFileSync('carousels.json', `${JSON.stringify(done, null, 2)}\n`);
+    console.log(`Carousel already live on account, skipping: ${existing.permalink}`);
+    return;
+  }
+
   const slides = await renderCarousel(theme, join('work', 'slides'));
   const record = { theme: theme.key, title: theme.title, handles: theme.items.map((i) => i.handle), at: new Date().toISOString() };
   try {
@@ -337,6 +361,16 @@ async function main() {
     Object.assign(record, { status: 'published', mediaId, permalink });
     console.log(`Carousel published: ${permalink || mediaId}`);
   } catch (err) {
+    if (err.code === 2 || !err.code) {
+      console.log('Checking live account after transient carousel publish error...');
+      await sleep(15000);
+      const live = await findLiveCarousel(igId, theme.title, 10).catch(() => null);
+      if (live) {
+        Object.assign(record, { status: 'published', mediaId: live.id, permalink: live.permalink, note: 'published despite Meta code 2 error' });
+        console.log(`Confirmed carousel live despite API error: ${live.permalink}`);
+        return;
+      }
+    }
     Object.assign(record, { status: 'failed', error: err.message });
     console.error(`Carousel failed: ${err.message}`);
     if ([4, 9, 17, 32, 613].includes(err.code)) process.exitCode = 75;

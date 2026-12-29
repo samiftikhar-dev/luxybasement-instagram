@@ -21,6 +21,7 @@
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import { loadFeed, captionFor, photosFor, postTitle } from './feed.mjs';
+import { recentHandlesFrom } from './due.mjs';
 
 const API = 'https://graph.instagram.com/v23.0';
 const TOKEN = process.env.IG_ACCESS_TOKEN;
@@ -116,12 +117,25 @@ async function publishContainer(igId, container) {
   }
 }
 
-/** The account's recent posts, keyed by first caption line, to catch posts that went up despite an error. */
-async function recentByHeadline(igId, limit = 50) {
-  const { data = [] } = await api(`${igId}/media`, { params: { fields: 'id,caption,permalink,timestamp', limit: String(limit) } });
-  return new Map(data.filter((m) => m.caption).map((m) => [m.caption.split('\n')[0], m]));
+const norm = (s = '') => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Checks the account's recent live posts/reels by normalized product title
+ * (line 1 of our captions — NOT generic opener line 0 like "Just arrived.")
+ * so retries, cross-format runs, or Meta code-2 ghost-publishes never duplicate.
+ */
+async function findLiveDuplicate(igId, title, caption, limit = 50) {
+  const { data = [] } = await api(`${igId}/media`, { params: { fields: 'id,caption,permalink,timestamp,media_type', limit: String(limit) } });
+  const wantTitle = norm(title);
+  const wantLine1 = norm((caption || '').split('\n')[1] || '');
+  for (const m of data) {
+    if (!m.caption) continue;
+    const capNorm = norm(m.caption);
+    if (wantTitle.length >= 12 && capNorm.includes(wantTitle)) return m;
+    if (wantLine1.length >= 12 && capNorm.includes(wantLine1)) return m;
+  }
+  return null;
 }
-const headline = (post) => post.caption.split('\n')[0];
 
 /**
  * Bring the queue in line with the shop before choosing what to post:
@@ -192,24 +206,34 @@ async function main() {
 
   const me = await api('me', { params: { fields: 'user_id,username' } });
   const igId = me.user_id || me.id;
+  // Cross-format dedupe: never post a product to Feed if it was already posted as a Reel in the last 30 days.
+  const recentlyReeled = recentHandlesFrom('reels.json', 30);
   const done = posts.filter((p) => state[p.id]?.status === 'published').length;
-  const next = posts.find((p) => (!state[p.id] || (state[p.id].status === 'failed' && state[p.id].attempts < MAX_ATTEMPTS)) && (!p.after || Date.parse(p.after) <= Date.now()));
+  const next = posts.find((p) =>
+    (!state[p.id] || (state[p.id].status === 'failed' && state[p.id].attempts < MAX_ATTEMPTS))
+    && (!p.after || Date.parse(p.after) <= Date.now())
+    && (!p.handle || !recentlyReeled.has(p.handle))
+  );
   console.log(`Account @${me.username}: ${done}/${posts.length} posted.`);
 
   if (MODE === 'reconcile') {
     // Settle every failed entry against what is actually on the account: mark
     // it published if it went up anyway, otherwise give it fresh attempts.
     const { data: all = [] } = await api(`${igId}/media`, { params: { fields: 'id,caption,permalink,timestamp', limit: '100' } });
-    const recent = new Map(all.filter((m) => m.caption).map((m) => [m.caption.split('\n')[0], m]));
     const dupes = {};
-    all.forEach((m) => { const h = (m.caption || '').split('\n')[0]; dupes[h] = (dupes[h] || 0) + 1; });
+    all.forEach((m) => {
+      const lines = (m.caption || '').split('\n').map((s) => s.trim()).filter(Boolean);
+      const key = lines[1] || lines[0] || '';
+      if (key) dupes[key] = (dupes[key] || 0) + 1;
+    });
     for (const p of posts) {
       const s = state[p.id];
       if (!s || s.status !== 'failed') continue;
-      const live = recent.get(headline(p));
+      const want = norm(p.title);
+      const live = all.find((m) => m.caption && want.length >= 12 && norm(m.caption).includes(want));
       if (live) {
         state[p.id] = { status: 'published', title: p.title, mediaId: live.id, at: live.timestamp, permalink: live.permalink, note: 'went up despite an error' };
-        console.log(`On the account after all: ${p.title} ${live.permalink}${dupes[headline(p)] > 1 ? `  (appears ${dupes[headline(p)]} times)` : ''}`);
+        console.log(`On the account after all: ${p.title} ${live.permalink}`);
       } else {
         state[p.id] = { ...s, attempts: 0 };
         console.log(`Not on the account; will retry: ${p.title}`);
@@ -253,10 +277,10 @@ async function main() {
     return;
   }
 
-  // Never trust the record alone: a retry, or a run working from an old copy
-  // of published.json, may be about to post something already live.
+  // Never trust the record alone: a retry, cross-format post, or run working
+  // from an old copy of published.json may be about to post something already live.
   {
-    const live = (await recentByHeadline(igId, 25)).get(headline(next));
+    const live = await findLiveDuplicate(igId, next.title, next.caption, 50);
     if (live) {
       state[next.id] = { status: 'published', title: next.title, mediaId: live.id, at: live.timestamp, permalink: live.permalink, note: 'found already on the account' };
       await save();
@@ -279,6 +303,19 @@ async function main() {
     }
     console.log(`Published: ${permalink || mediaId}`);
   } catch (err) {
+    // Meta often returns code 2 ("unexpected error") even though the post went live.
+    // Wait briefly and check the live account before marking failed so we never double-post.
+    if (err.code === 2 || !err.code) {
+      console.log('Checking live account after transient publish error...');
+      await sleep(15000);
+      const live = await findLiveDuplicate(igId, next.title, next.caption, 15).catch(() => null);
+      if (live) {
+        state[next.id] = { status: 'published', title: next.title, mediaId: live.id, at: live.timestamp, permalink: live.permalink, note: 'published despite Meta code 2 error' };
+        await save();
+        console.log(`Confirmed live despite API error: ${live.permalink}`);
+        return;
+      }
+    }
     // Limits and blocks say nothing about this post, so they don't count as
     // one of its attempts; it will be first in line when posting resumes.
     if (RATE_LIMIT_CODES.has(err.code) || QUOTA_SUBCODES.has(err.subcode)) {

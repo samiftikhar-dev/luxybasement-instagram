@@ -1,31 +1,47 @@
 /**
- * Prints which scheduled formats are due now: "reel", "carousel", or nothing.
+ * Shared cadence & cooldown helpers for Luxybit Instagram workflows.
  *
- * Curated luxury cadence for Luxybit:
- * - Up to ~2 Reels per day (every 6 hours between 10am and 8pm Pacific)
- * - 1 themed Carousel per day (between 12pm and 6pm Pacific)
+ * Counts BOTH published posts AND recent failed attempts (cooldown window) so a
+ * transient Meta API error (such as code 2 ghost-publish) can never cause a
+ * back-to-back retry storm or duplicate post.
  */
 import { readFileSync, existsSync } from 'node:fs';
 
-export const REEL_GAP_MIN = 360;       // ~2 Reels/day
-export const CAROUSEL_GAP_MIN = 1200;  // 1 Carousel/day
-const REEL_HOURS = [10, 20];           // Pacific, start inclusive, end exclusive
-const CAROUSEL_HOURS = [12, 18];
+export const REEL_GAP_MIN = 360;        // ~2 Reels/day
+export const CAROUSEL_GAP_MIN = 1200;   // 1 Carousel/day
+export const FAIL_COOLDOWN_MIN = 180;   // Never retry a failed format within 3h
 
-const pacificHour = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
 const read = (f, empty) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : empty);
 
 export function minutesSinceLast(records) {
-  const times = records.filter((r) => r.status === 'published' && r.at).map((r) => Date.parse(r.at));
-  return times.length ? (Date.now() - Math.max(...times)) / 60000 : Infinity;
+  const pubTimes = records
+    .filter((r) => r && r.status === 'published' && r.at)
+    .map((r) => Date.parse(r.at))
+    .filter(Number.isFinite);
+  const sincePub = pubTimes.length ? (Date.now() - Math.max(...pubTimes)) / 60000 : Infinity;
+
+  const failTimes = records
+    .filter((r) => r && r.status === 'failed' && (r.lastTried || r.at))
+    .map((r) => Date.parse(r.lastTried || r.at))
+    .filter(Number.isFinite);
+  const sinceFail = failTimes.length ? (Date.now() - Math.max(...failTimes)) / 60000 : Infinity;
+
+  // If a failure happened within FAIL_COOLDOWN_MIN, return a small number so the caller waits.
+  if (sinceFail < FAIL_COOLDOWN_MIN) return Math.min(sincePub, sinceFail);
+  return sincePub;
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('due.mjs')) {
-  const hour = pacificHour();
-  const due = [];
-  if (hour >= REEL_HOURS[0] && hour < REEL_HOURS[1]
-    && minutesSinceLast(Object.values(read('reels.json', {}))) >= REEL_GAP_MIN) due.push('reel');
-  if (hour >= CAROUSEL_HOURS[0] && hour < CAROUSEL_HOURS[1]
-    && minutesSinceLast(read('carousels.json', [])) >= CAROUSEL_GAP_MIN) due.push('carousel');
-  console.log(due.join('\n'));
+/** Handles published in another format within `days` days (prevents Reel + Feed dupes). */
+export function recentHandlesFrom(file, days = 30) {
+  const cutoff = Date.now() - days * 86400000;
+  const data = read(file, {});
+  const out = new Set();
+  for (const [k, v] of Object.entries(data)) {
+    if (!v || v.status !== 'published') continue;
+    const t = Date.parse(v.at || '');
+    if (Number.isFinite(t) && t >= cutoff) {
+      out.add(k.replace(/^shop:/, ''));
+    }
+  }
+  return out;
 }

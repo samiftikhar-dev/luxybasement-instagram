@@ -22,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadFeed, captionFor, photosFor, postTitle } from './feed.mjs';
-import { REEL_GAP_MIN, minutesSinceLast } from './due.mjs';
+import { REEL_GAP_MIN, minutesSinceLast, recentHandlesFrom } from './due.mjs';
 
 const REFRESH_DAYS = 30;
 const MODE = process.env.MODE || 'preview';
@@ -103,7 +103,7 @@ function slideKickers(item, count) {
   const base = [
     heroEyebrow(item),
     item.condition ? `The Details  ·  ${item.condition}` : 'The Details  ·  Curated In-House',
-    'Promised Authentic  ·  30 Years Expertise',
+    'Promised Authentic  ·  Money-Back Guarantee',
     'Only One Available  ·  Shop Luxybit',
   ];
   return base.slice(0, count);
@@ -364,13 +364,28 @@ async function publishReel(igId, videoUrl, caption) {
   }
 }
 
+const norm = (s = '') => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+async function findLiveDuplicate(igId, title, limit = 50) {
+  const { data = [] } = await api(`${igId}/media`, { params: { fields: 'id,caption,permalink,timestamp,media_type', limit: String(limit) } });
+  const want = norm(postTitle(title));
+  if (want.length < 12) return null;
+  return data.find((m) => m.caption && norm(m.caption).includes(want)) || null;
+}
+
 function nextItems(feed, done, count) {
-  let pool = feed.filter((i) => i.inStock && (!done[i.handle] || done[i.handle].status === 'failed') && photosFor(i).length >= 2);
+  const recentlyPosted = recentHandlesFrom('published.json', REFRESH_DAYS);
+  let pool = feed.filter((i) =>
+    i.inStock
+    && (!done[i.handle] || done[i.handle].status === 'failed')
+    && !recentlyPosted.has(i.handle)
+    && photosFor(i).length >= 2
+  );
   pool.sort((a, b) => Math.min(photosFor(b).length, 4) - Math.min(photosFor(a).length, 4));
   if (!pool.length) {
     const cutoff = Date.now() - REFRESH_DAYS * 86400000;
     pool = feed
-      .filter((i) => i.inStock && done[i.handle]?.status === 'published' && Date.parse(done[i.handle].at) < cutoff && photosFor(i).length >= 2)
+      .filter((i) => i.inStock && !recentlyPosted.has(i.handle) && done[i.handle]?.status === 'published' && Date.parse(done[i.handle].at) < cutoff && photosFor(i).length >= 2)
       .sort((a, b) => Date.parse(done[a.handle].at) - Date.parse(done[b.handle].at));
   }
 
@@ -430,7 +445,18 @@ async function main() {
       : nextItems(feed, done, 1);
     if (!item) { console.log('Every piece in stock already has a reel.'); return; }
 
-    const { id: igId } = await api('me', { params: { fields: 'id' } });
+    const me = await api('me', { params: { fields: 'user_id,username' } });
+    const igId = me.user_id || me.id;
+
+    // Never duplicate something already live on @luxybit (as a Reel or Feed post).
+    const existing = await findLiveDuplicate(igId, item.title, 50);
+    if (existing) {
+      done[item.handle] = { status: 'published', title: item.title, mediaId: existing.id, permalink: existing.permalink, at: existing.timestamp || new Date().toISOString(), note: 'found already on the account' };
+      writeFileSync('reels.json', `${JSON.stringify(done, null, 2)}\n`);
+      console.log(`Already on the account, skipping Reel: ${existing.permalink}`);
+      return;
+    }
+
     mkdirSync('work', { recursive: true });
     const file = join('work', `${item.handle}.mp4`);
     const { music } = await renderReel(item, file, Object.keys(done).length);
@@ -447,6 +473,16 @@ async function main() {
       done[item.handle] = { status: 'published', title: item.title, mediaId, permalink, at: new Date().toISOString(), ...(earlier && { earlier }) };
       console.log(`Reel published: ${permalink || mediaId}`);
     } catch (err) {
+      if (err.code === 2 || !err.code) {
+        console.log('Checking live account after transient Reel publish error...');
+        await sleep(15000);
+        const live = await findLiveDuplicate(igId, item.title, 15).catch(() => null);
+        if (live) {
+          done[item.handle] = { status: 'published', title: item.title, mediaId: live.id, permalink: live.permalink, at: live.timestamp || new Date().toISOString(), note: 'published despite Meta code 2 error' };
+          console.log(`Confirmed Reel live despite API error: ${live.permalink}`);
+          return;
+        }
+      }
       if ([4, 9, 17, 32, 613].includes(err.code)) { console.error(err.message); process.exit(75); }
       if ([368, 190, 10, 200].includes(err.code)) { console.error(err.message); process.exit(76); }
       const prior = done[item.handle];
