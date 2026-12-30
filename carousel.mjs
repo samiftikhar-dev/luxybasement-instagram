@@ -21,7 +21,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadFeed, photosFor, postTitle, hashtags } from './feed.mjs';
+import { loadFeed, loadOutletFeed, photosFor, postTitle, hashtags } from './feed.mjs';
 import { CAROUSEL_GAP_MIN, minutesSinceLast } from './due.mjs';
 
 const MODE = process.env.MODE || 'preview';
@@ -78,10 +78,23 @@ function themes(stock) {
   return out;
 }
 
-/** The theme least recently used, filled with the least-featured pieces. */
-function pickTheme(stock, done, wanted) {
+/** The theme least recently used, filled with the least-featured pieces.
+ * Once every 7 days, rotates in "The Outlet Edit" (strictly labeled Outlet carousel
+ * linking to luxybit.com/collections/outlet) without mixing Outlet pieces into normal Boutique posts. */
+function pickTheme(stock, outletStock, done, wanted) {
   const usable = stock.filter((i) => photosFor(i).length >= 1);
+  const usableOutlet = (outletStock || []).filter((i) => photosFor(i).length >= 1);
   const all = themes(usable);
+  if (usableOutlet.length >= MIN_PIECES) {
+    all.push({
+      key: 'outlet:weekly',
+      title: 'The Outlet Edit',
+      kicker: 'Direct pricing · Open to offers',
+      subtitle: 'direct pricing  ·  open to offers',
+      isOutlet: true,
+      items: usableOutlet,
+    });
+  }
   const published = done.filter((d) => d.status === 'published');
   const featured = new Map();
   for (const d of published) for (const h of d.handles || []) featured.set(h, (featured.get(h) || 0) + 1);
@@ -95,7 +108,15 @@ function pickTheme(stock, done, wanted) {
 
   const now = Date.now();
   const lastUsed = (key) => Math.max(0, ...published.filter((d) => d.theme === key).map((d) => Date.parse(d.at)));
-  const fresh = all.filter((t) => now - lastUsed(t.key) > REPEAT_DAYS * 864e5);
+
+  // Prioritize the weekly Outlet Edit carousel once every 7 days (after at least 2 Boutique carousels exist)
+  const outletTheme = all.find((t) => t.key === 'outlet:weekly');
+  if (outletTheme && published.length >= 2 && (now - lastUsed('outlet:weekly')) > 7 * 864e5) {
+    return fill(outletTheme);
+  }
+
+  const boutiqueThemes = all.filter((t) => t.key !== 'outlet:weekly');
+  const fresh = boutiqueThemes.filter((t) => now - lastUsed(t.key) > REPEAT_DAYS * 864e5);
   // Never used first, then oldest; among equals, the theme with more pieces.
   fresh.sort((a, b) => lastUsed(a.key) - lastUsed(b.key) || b.items.length - a.items.length);
   return fill(fresh[0]);
@@ -166,7 +187,7 @@ function coverSlide(dir, theme, photos, out) {
     `drawbox=x=490:y=108:w=100:h=1:color=${RULE}:t=fill`,
     text(dir, 'c_head', spaced('Luxybit'), { font: SANS, size: 24, color: ACCENT, y: 66 }),
     ...title.map((l, i) => text(dir, `c_t${i}`, l, { font: SERIF, size: 74, color: TEXT, y: 128 + i * 88 })),
-    text(dir, 'c_sub', `${theme.items.length} curated pieces  ·  each one of one`, { font: SANS, size: 28, color: MUTED, y: 146 + title.length * 88 + 10 }),
+    text(dir, 'c_sub', theme.subtitle ? `${theme.items.length} outlet pieces  ·  ${theme.subtitle}` : `${theme.items.length} curated pieces  ·  each one of one`, { font: SANS, size: 28, color: MUTED, y: 146 + title.length * 88 + 10 }),
     text(dir, 'c_swipe', spaced('Swipe to explore  →'), { font: SANS, size: 22, color: ACCENT, y: 1292 }),
   ];
   const top = 170 + title.length * 92 + 80;
@@ -215,14 +236,20 @@ function captionFor(theme, n) {
   const brands = [...new Set(theme.items.map((i) => (i.brand || '').trim().replace(/\.$/, '')).filter(Boolean))];
   const list = theme.items.map((i, k) => `${k + 1}. ${postTitle(i.title)}, ${money(i.price)}`).join('\n');
   const names = brands.length > 1 ? `${brands.slice(0, -1).join(', ')} or ${brands.at(-1)}` : brands[0];
+  const intro = theme.isOutlet
+    ? `${theme.title} — Direct pricing, open to offers. ${theme.items.length} pieces in the Luxybit Outlet, each one of one.`
+    : `${theme.title}. ${theme.items.length} pieces, each one of one.`;
+  const shopLine = theme.isOutlet
+    ? 'Shop the Outlet or submit an offer at luxybit.com/collections/outlet (link in bio). Pieces are one of one, so some may have sold by the time you see this.'
+    : 'Shop at luxybit.com via the link in bio. Pieces are one of one, so some may have sold by the time you see this.';
   return [
-    `${theme.title}. ${theme.items.length} pieces, each one of one.`,
+    intro,
     '',
     list,
     '',
     'Every piece is promised authentic, backed by our money-back guarantee.',
     '',
-    'Shop at luxybit.com via the link in bio. Pieces are one of one, so some may have sold by the time you see this.',
+    shopLine,
     '',
     `Disclaimer: Luxybit is an independent reseller and is not affiliated with ${names}. `
       + 'These brands are not responsible for these products and do not guarantee their authenticity. '
@@ -321,8 +348,9 @@ async function main() {
   const feed = await loadFeed();
   if (!feed) process.exit(75);
   const stock = feed.filter((i) => i.inStock);
+  const outletStock = await loadOutletFeed();
   const done = existsSync('carousels.json') ? JSON.parse(readFileSync('carousels.json', 'utf8')) : [];
-  const theme = pickTheme(stock, done, process.env.THEME);
+  const theme = pickTheme(stock, outletStock, done, process.env.THEME);
   if (!theme) { console.log('No theme is due yet.'); return; }
   console.log(`Theme: ${theme.title} (${theme.key}), ${theme.items.length} pieces.`);
 

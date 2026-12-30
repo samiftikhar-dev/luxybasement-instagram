@@ -106,6 +106,54 @@ export async function loadFeed() {
   }
 }
 
+/** The shop's current in-stock Outlet pieces (all with pure-#FFFFFF studio heroes) for the weekly Outlet Edit carousel. */
+export async function loadOutletFeed() {
+  try {
+    const all = [];
+    for (let page = 1; page <= 10; page++) {
+      const res = await fetch(`${STORE_URL}/products.json?limit=250&page=${page}`, {
+        headers: { 'Cache-Control': 'no-cache' },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status} on page ${page}`);
+      const data = await res.json();
+      if (!data.products || data.products.length === 0) break;
+      all.push(...data.products);
+    }
+
+    const items = [];
+    for (const p of all) {
+      const tags = p.tags || [];
+      const isOutlet = p.product_type === 'Outlet' || tags.some((t) => String(t).toLowerCase() === 'outlet-only');
+      if (!isOutlet) continue;
+
+      const variants = p.variants || [];
+      const inStock = variants.some((v) => v.available);
+      if (!inStock) continue;
+      const price = parseFloat(variants[0]?.price) || 0;
+      const images = (p.images || []).map((img) => img.src).filter(Boolean);
+
+      items.push({
+        handle: p.handle,
+        title: p.title || '',
+        description: stripHtml(p.body_html || ''),
+        brand: (p.vendor || '').trim(),
+        productType: inferCategory(p),
+        rawType: 'Outlet',
+        tags,
+        condition: inferCondition(tags),
+        price,
+        images,
+        inStock: true,
+        isOutlet: true,
+      });
+    }
+    return items;
+  } catch (err) {
+    console.log(`Outlet feed unavailable (${err.message}); skipping.`);
+    return [];
+  }
+}
+
 /* --------------------------------------------------------------- captions */
 
 const OPENERS = {
