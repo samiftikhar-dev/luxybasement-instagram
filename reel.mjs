@@ -433,6 +433,25 @@ async function main() {
     return;
   }
 
+  if (MODE === 'youtube_test') {
+    const wanted = (process.env.HANDLES || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const [item] = wanted.length
+      ? wanted.map((h) => feed.find((i) => i.handle === h)).filter(Boolean)
+      : [feed.find((i) => done[i.handle]?.status === 'published' && i.inStock) || nextItems(feed, done, 1)[0]];
+    if (!item) { console.log('No piece found for youtube_test.'); return; }
+    mkdirSync('work', { recursive: true });
+    const file = join('work', `${item.handle}.mp4`);
+    await renderReel(item, file, Object.keys(done).length);
+    const ytUrl = await maybeUploadYouTubeShort(file, item);
+    if (!ytUrl) throw new Error('YouTube credentials missing in youtube_test mode');
+    console.log(`YouTube Short published (standalone test): ${ytUrl} (${item.title})`);
+    if (done[item.handle]) {
+      done[item.handle].youtubeShort = ytUrl;
+      writeFileSync('reels.json', `${JSON.stringify(done, null, 2)}\n`);
+    }
+    return;
+  }
+
   if (MODE === 'post') {
     if (!TOKEN) { console.log('IG_ACCESS_TOKEN is not set.'); return; }
     const force = process.env.FORCE_POST === 'true';

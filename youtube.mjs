@@ -91,5 +91,8 @@ export async function maybeUploadYouTubeShort(videoPath, item) {
     throw new Error(`YouTube upload PUT failed (${upRes.status}): ${JSON.stringify(uploaded).slice(0, 200)}`);
   }
 
+  const privacy = uploaded.status?.privacyStatus || 'unknown';
+  const uploadStatus = uploaded.status?.uploadStatus || 'unknown';
+  console.log(`YouTube API status: id=${uploaded.id}, privacyStatus=${privacy}, uploadStatus=${uploadStatus}`);
   return `https://youtube.com/shorts/${uploaded.id}`;
 }

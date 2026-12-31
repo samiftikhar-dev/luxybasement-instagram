@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'preview = render without posting (download from the run page); post = publish the next Reel'
+        description: 'preview = render without posting; post = publish next Reel (+ YouTube Short); youtube_test = upload 1 Short to YouTube without posting to IG'
         type: choice
-        options: [preview, post]
+        options: [preview, post, youtube_test]
         default: preview
       count:
         description: 'preview: how many to render'
