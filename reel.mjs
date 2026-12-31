@@ -23,6 +23,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node
 import { join } from 'node:path';
 import { loadFeed, captionFor, photosFor, postTitle } from './feed.mjs';
 import { REEL_GAP_MIN, minutesSinceLast, recentHandlesFrom } from './due.mjs';
+import { maybeUploadYouTubeShort } from './youtube.mjs';
 
 const REFRESH_DAYS = 30;
 const MODE = process.env.MODE || 'preview';
@@ -472,6 +473,15 @@ async function main() {
         : undefined;
       done[item.handle] = { status: 'published', title: item.title, mediaId, permalink, at: new Date().toISOString(), ...(earlier && { earlier }) };
       console.log(`Reel published: ${permalink || mediaId}`);
+      try {
+        const ytUrl = await maybeUploadYouTubeShort(file, item);
+        if (ytUrl) {
+          done[item.handle].youtubeShort = ytUrl;
+          console.log(`YouTube Short published: ${ytUrl}`);
+        }
+      } catch (ytErr) {
+        console.warn(`YouTube Short syndication skipped (non-fatal): ${ytErr.message}`);
+      }
     } catch (err) {
       if (err.code === 2 || !err.code) {
         console.log('Checking live account after transient Reel publish error...');
